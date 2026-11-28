@@ -33,7 +33,8 @@
     "test:crm": "node scripts/test-crm.mjs",
     "test:org": "node scripts/test-organization.mjs",
     "test:sectors": "node scripts/test-sectors.mjs",
-    "test:accounts": "node scripts/test-accounts.mjs"
+    "test:accounts": "node scripts/test-accounts.mjs",
+    "test:studio": "node scripts/test-websites-studio.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.39",

@@ -1,5 +1,6 @@
 // Parcours complet sur une base temporaire. Magnific est remplacé par un faux serveur local :
 // ce test valide notre intégration, il ne prouve pas que l'API réelle répond.
+// Gemini et Magnific (images) sont aussi simulés : la génération réelle reste à vérifier avec de vraies clés.
 import { spawn } from 'node:child_process'
 import { randomBytes, scryptSync } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +20,7 @@ writeFileSync(join(dir, 'db.json'), JSON.stringify({
   users: [
     account('admin', 'admin'), account('dev', 'staff', { orgPosition: pos('member', 'marketing', 'dev-ai') }), account('dev2', 'staff', { orgPosition: pos('member', 'marketing', 'dev-ai') }),
     account('design', 'staff', { orgPosition: pos('member', 'marketing', 'design') }), account('am', 'concierge', { orgIds: ['a'] }), account('sales', 'sales'),
-    account('ownerA', 'dirigeant', { orgIds: ['a'] }), account('collabA', 'collaborateur', { orgIds: ['a'] }), account('ownerB', 'dirigeant', { orgIds: ['b'] }),
+    account('ownerA', 'dirigeant', { orgIds: ['a'] }), account('collabA', 'collaborateur', { orgIds: ['a'] }), account('ownerB', 'dirigeant', { orgIds: ['b'] }), account('agent1', 'agent'),
   ],
 }))
 
@@ -27,8 +28,31 @@ writeFileSync(join(dir, 'db.json'), JSON.stringify({
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)])
 const runs = new Map()
 let runCalls = 0
+let geminiCalls = 0
+let imageCalls = 0
+/** Réponse factice conforme au schéma JSON demandé. */
+const sample = (schema, key = '') => {
+  if (schema.enum) return schema.enum[0]
+  if (schema.pattern) return '#1a5f7a'
+  if (schema.type === 'array') return [0, 1, 2].map((i) => sample(schema.items, `${key}${i}`))
+  if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties).map(([name, child]) => [name, sample(child, name)]))
+  return key === 'hashtags' ? 'allneeds' : `Texte ${key}`
+}
+const readJson = async (req) => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {} }
 const fake = createServer(async (req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
+  if (req.url.startsWith('/v1beta/models/')) {
+    if (req.headers['x-goog-api-key'] !== 'fake-gemini-key') return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } })
+    const body = await readJson(req)
+    geminiCalls++
+    if (JSON.stringify(body).includes('QUOTA-TEST')) return send(429, { error: { status: 'RESOURCE_EXHAUSTED' } })
+    return send(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(sample(body.generationConfig.responseJsonSchema)) }] }, finishReason: 'STOP' }] })
+  }
+  if (req.headers['x-magnific-api-key'] === 'fake-test-key' && req.method === 'POST' && req.url === '/v1/ai/text-to-image') {
+    const body = await readJson(req)
+    imageCalls++
+    return send(200, { data: Array.from({ length: body.num_images }, () => ({ base64: PNG.toString('base64'), has_nsfw: false })), meta: { image: { size: body.image.size, width: 1024, height: 1024 } } })
+  }
   if (req.headers['x-magnific-api-key'] !== 'fake-test-key') return send(401, {})
   if (req.method === 'GET' && /^\/v1\/ai\/flows\/[A-Za-z0-9]+$/.test(req.url)) return send(200, { data: { sqid: req.url.split('/').pop(), name: 'Flow', tool_metadata: { total_cost: 5 }, inputs: [{ id: 'n1', api_key: 'photo', type: 'creation', label: 'Photo', required: true, config: { mediaType: 'image' } }, { id: 'n2', api_key: 'prompt', type: 'text', label: 'Prompt', required: true }] } })
   if (req.method === 'POST' && req.url.endsWith('/run')) { runCalls++; const id = `run${runCalls}`; runs.set(id, 0); return send(202, { status: 'running', workflow_run_identifier: id }) }
@@ -42,7 +66,7 @@ const fake = createServer(async (req, res) => {
 })
 await new Promise((resolve) => fake.listen(FAKE, '127.0.0.1', resolve))
 
-const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}` }
+const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}`, GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-test-model', GEMINI_API_BASE: `http://127.0.0.1:${FAKE}` }
 for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'NODE_ENV', 'VERCEL', 'EMAIL_HOST', 'ALLNEEDS_ADMIN_PASSWORD', 'ALLNEEDS_SALES_PASSWORD']) delete env[key]
 const backend = spawn(process.execPath, ['backend/server.mjs'], { env, stdio: 'ignore' })
 for (let i = 0; i < 80; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break } catch {} await new Promise((done) => setTimeout(done, 100)) }
@@ -59,7 +83,7 @@ async function call(who, method, path, body, raw) {
   try { data = JSON.parse(text) } catch {}
   return { status: response.status, data, text }
 }
-for (const id of ['admin', 'dev', 'dev2', 'design', 'am', 'sales', 'ownerA', 'collabA', 'ownerB']) {
+for (const id of ['admin', 'dev', 'dev2', 'design', 'am', 'sales', 'ownerA', 'collabA', 'ownerB', 'agent1']) {
   const response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: `${id}@x.test`, password }) })
   cookies[id] = response.headers.get('set-cookie').split(';')[0]
   check(`login ${id}`, response.ok)
@@ -185,6 +209,168 @@ try {
   check('import owner must belong to org', (await call('admin', 'PATCH', `/api/studio/imports/${importedRun.data.id}`, { orgId: 'a', ownerId: 'ownerB' })).status === 400)
   await call('admin', 'PATCH', `/api/studio/imports/${importedRun.data.id}`, { orgId: 'a', ownerId: 'ownerA' })
   check('assigned import visible', (await call('ownerA', 'GET', '/api/studio/generations')).data.some((item) => item.id === importedRun.data.id))
+
+  /* ===== Studio IA reconstruit ===== */
+  const config = await call('ownerA', 'GET', '/api/studio/config')
+  check('studio config: providers configured', config.data.gemini.configured && config.data.magnific.configured && config.data.gemini.model === 'gemini-test-model')
+  check('studio config: no key leaked', !config.text.includes('fake-gemini-key') && !config.text.includes('fake-test-key'))
+  check('studio: developer blocked', (await call('dev', 'GET', '/api/studio/profiles')).status === 403)
+  check('studio: sales blocked', (await call('sales', 'GET', '/api/studio/profiles')).status === 403)
+
+  /* Profils et isolation */
+  check('profile: company name required', (await call('ownerA', 'POST', '/api/studio/profiles', { sector: 'Santé' })).status === 400)
+  check('profile: javascript link refused', (await call('ownerA', 'POST', '/api/studio/profiles', { companyName: 'X', socialLinks: ['javascript:alert(1)'] })).status === 400)
+  const profile = await call('ownerA', 'POST', '/api/studio/profiles', { companyName: 'Clinique <script>alert(1)</script>', orgId: 'b', sector: 'Santé', description: 'Soins dentaires', services: 'Implants, détartrage', phone: '+212 600 000 000', email: 'contact@clinique.test', city: 'Rabat', socialLinks: ['instagram.com/clinique'] })
+  check('profile: client profile forced to own org', profile.status === 201 && profile.data.orgId === 'a')
+  const pid = profile.data.id
+  check('profile: other org cannot read', (await call('ownerB', 'GET', `/api/studio/profiles/${pid}`)).status === 404)
+  check('profile: other org list excludes', !(await call('ownerB', 'GET', '/api/studio/profiles')).data.some((item) => item.id === pid))
+  check('profile: org commercial can read', (await call('am', 'GET', `/api/studio/profiles/${pid}`)).status === 200)
+  check('profile: commercial cannot create for foreign org', (await call('am', 'POST', '/api/studio/profiles', { companyName: 'B', orgId: 'b' })).status === 403)
+  const prospect = await call('agent1', 'POST', '/api/studio/profiles', { companyName: 'Prospect Riad', prospectName: 'M. Test' })
+  check('profile: field commercial creates prospect workspace', prospect.status === 201 && prospect.data.isProspect)
+  check('profile: prospect hidden from clients', (await call('ownerA', 'GET', `/api/studio/profiles/${prospect.data.id}`)).status === 404)
+  check('profile: field commercial cannot attach to client', (await call('agent1', 'POST', `/api/studio/profiles/${prospect.data.id}/attach`, { orgId: 'a' })).status === 403)
+  const amProspect = await call('am', 'POST', '/api/studio/profiles', { companyName: 'Prospect AM' })
+  const attached = await call('am', 'POST', `/api/studio/profiles/${amProspect.data.id}/attach`, { orgId: 'a' })
+  check('profile: commercial attaches prospect to its client', attached.status === 200 && attached.data.orgId === 'a')
+  check('profile: attached workspace visible to client', (await call('ownerA', 'GET', `/api/studio/profiles/${amProspect.data.id}`)).status === 200)
+  check('profile: attach is not repeatable', (await call('am', 'POST', `/api/studio/profiles/${amProspect.data.id}/attach`, { orgId: 'a' })).status === 409)
+
+  /* Fichiers */
+  check('studio file: fake image refused', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/files?kind=product-photo&name=x.png`, Buffer.from('<svg onload=alert(1)>'), true)).status === 400)
+  check('studio file: unknown kind refused', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/files?kind=exe&name=x.png`, PNG, true)).status === 400)
+  const uploadedLogo = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/files?kind=logo-upload&name=logo.png`, PNG, true)
+  check('studio file: logo upload becomes official logo', uploadedLogo.status === 201 && (await call('ownerA', 'GET', `/api/studio/profiles/${pid}`)).data.logo?.id === uploadedLogo.data.id)
+  const product = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/files?kind=product-photo&name=p.png`, PNG, true)
+  check('studio file: other org cannot read', (await call('ownerB', 'GET', product.data.url)).status === 404)
+
+  /* Descriptions (Gemini) */
+  const callsBefore = geminiCalls
+  const descriptions = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/descriptions/generate`, { submissionKey: 'd1' })
+  check('descriptions generated', descriptions.status === 201 && descriptions.data.status === 'completed' && Object.keys(descriptions.data.output).length === 13)
+  check('descriptions: duplicate submission not re-run', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/descriptions/generate`, { submissionKey: 'd1' })).data.id === descriptions.data.id && geminiCalls === callsBefore + 1)
+  const quota = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/descriptions/generate`, { submissionKey: 'd2', instructions: 'QUOTA-TEST' })
+  check('descriptions: provider quota reported clearly', quota.status === 429 && /quota Gemini/.test(quota.data.error))
+  check('descriptions: failed generation recorded, nothing simulated', (await call('ownerA', 'GET', `/api/studio/profiles/${pid}/generations?type=descriptions`)).data.some((item) => item.status === 'failed' && !item.output))
+  const saved = await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/descriptions`, { ...descriptions.data.output, slogan: 'Votre sourire, notre métier' })
+  check('descriptions saved to profile', saved.data.descriptions.slogan === 'Votre sourire, notre métier')
+  check('descriptions: other org cannot generate', (await call('ownerB', 'POST', `/api/studio/profiles/${pid}/descriptions/generate`, { submissionKey: 'd3' })).status === 404)
+
+  /* Logo (Magnific) */
+  const logos = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/logos/generate`, { submissionKey: 'l1', style: 'modern' })
+  check('logos: three proposals', logos.status === 201 && logos.data.assets.length === 3)
+  const oneMore = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/logos/generate`, { submissionKey: 'l2', style: 'luxury', index: 1 })
+  const afterOne = (await call('ownerA', 'GET', `/api/studio/profiles/${pid}`)).data
+  check('logos: single proposal regenerated in place', oneMore.data.assets.length === 1 && afterOne.logoProposals[1].id === oneMore.data.assets[0].id && afterOne.logoProposals[0].id === logos.data.assets[0].id)
+  check('logos: custom style needs a description', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/logos/generate`, { submissionKey: 'l3', style: 'custom' })).status === 400)
+  const selected = await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/logo`, { assetId: logos.data.assets[2].id })
+  check('logo selected as official', selected.data.logo.id === logos.data.assets[2].id)
+  check('logo: product photo cannot be the logo', (await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/logo`, { assetId: product.data.id })).status === 400)
+
+  /* Identité de marque */
+  const brandProposal = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/brand/generate`, { submissionKey: 'b1' })
+  check('brand: proposal generated', brandProposal.data.status === 'completed' && /^#[0-9a-f]{6}$/.test(brandProposal.data.output.palette.primary))
+  check('brand: invalid palette refused', (await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/brand`, { palette: { primary: 'red' }, typography: { heading: 'Inter', body: 'Inter' } })).status === 400)
+  check('brand: unlicensed font refused', (await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/brand`, { ...brandProposal.data.output, typography: { heading: 'Comic Sans', body: 'Inter' } })).status === 400)
+  const brandSaved = await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/brand`, { ...brandProposal.data.output, palette: { ...brandProposal.data.output.palette, primary: '#0B4F8A' } })
+  check('brand: identity persisted', brandSaved.data.brand.palette.primary === '#0b4f8a' && brandSaved.data.brand.version === 1)
+  const card = await call('ownerA', 'GET', `/api/studio/profiles/${pid}/brand/documents/card-back`)
+  check('brand: business card rendered and isolated', card.status === 200 && card.text.includes('#0b4f8a') && !card.text.includes('<script'))
+  check('brand: cover visual generated', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/brand/visuals`, { submissionKey: 'bv1', kind: 'cover' })).data.assets.length === 1)
+
+  /* Réseaux sociaux */
+  const post = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/social`, { submissionKey: 's1', format: 'linkedin-landscape', objective: 'Notoriété', message: 'Ouverture', tone: 'friendly' })
+  check('social: caption and image generated', post.status === 201 && post.data.caption && post.data.hashtags.length && post.data.image && post.data.formatSpec.width === 1200)
+  check('social: unknown format refused', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/social`, { submissionKey: 's2', format: 'tiktok' })).status === 400)
+  check('social: caption edited', (await call('ownerA', 'PATCH', `/api/studio/social/${post.data.id}`, { caption: 'Nouvelle légende' })).data.caption === 'Nouvelle légende')
+  check('social: text regenerated as new version', (await call('ownerA', 'POST', `/api/studio/social/${post.data.id}/regenerate`, { part: 'text' })).data.version === 2)
+  check('social: other org cannot edit', (await call('ownerB', 'PATCH', `/api/studio/social/${post.data.id}`, { caption: 'x' })).status === 404)
+
+  /* Photo IA */
+  check('photo: generated from description', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/photos`, { submissionKey: 'p1', mode: 'white', category: 'Cosmétique' })).data.assets.length === 1)
+  check('photo: retouching an upload needs remote storage', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/photos`, { submissionKey: 'p2', mode: 'luxury', sourceAssetId: product.data.id })).data.error?.includes('Supabase'))
+
+  /* Mini-site */
+  const site = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })
+  check('site: created with version 1', site.status === 201 && site.data.currentVersion === 1)
+  const preview = await call('ownerA', 'GET', site.data.previewUrl)
+  const policy = (await fetch(base + site.data.previewUrl, { headers: { cookie: cookies.ownerA } })).headers.get('content-security-policy') || ''
+  check('site: real HTML document with anchor navigation', preview.status === 200 && /<section id="services"/.test(preview.text) && /href="#services"/.test(preview.text) && /@media\(max-width:820px\)/.test(preview.text))
+  check('site: no script, sandboxed and CSP protected', !/<script/i.test(preview.text) && /sandbox/.test(policy) && /form-action 'none'/.test(policy) && !/allow-same-origin|allow-scripts/.test(policy))
+  check('site: company name escaped', preview.text.includes('Clinique &lt;script&gt;'))
+  check('site: tel, mail and WhatsApp links', preview.text.includes('href="tel:+212600000000"') && preview.text.includes('mailto:contact@clinique.test') && preview.text.includes('https://wa.me/212600000000'))
+  check('site: no testimonials without genuine ones', !preview.text.includes('id="temoignages"'))
+  const media = preview.text.match(/(\/api\/studio\/media\/[^"?]+)\?exp=(\d+)&amp;sig=([^"]+)/)
+  check('site: images served by signed links', Boolean(media))
+  if (media) {
+    check('site: signed image works without cookie', (await fetch(`${base}${media[1]}?exp=${media[2]}&sig=${media[3]}`)).status === 200)
+    check('site: tampered signature refused', (await fetch(`${base}${media[1]}?exp=${media[2]}&sig=x${media[3].slice(1)}`)).status === 403)
+  }
+  check('site: other org cannot preview', (await call('ownerB', 'GET', site.data.previewUrl)).status === 404)
+  const design = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r1', mode: 'design' })
+  check('site: new design keeps content, changes layout', design.data.currentVersion === 2 && design.data.layout !== site.data.layout && design.data.content.hero.headline === site.data.content.hero.headline)
+  const imagesBefore = imageCalls
+  const newImages = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r2', mode: 'images' })
+  check('site: new images version', newImages.data.currentVersion === 3 && imageCalls === imagesBefore + 2)
+  const everything = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })
+  check('site: full regeneration keeps history', everything.data.currentVersion === 4 && everything.data.versions.length === 4)
+  check('site: regeneration deduplicated', (await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })).data.currentVersion === 4)
+  check('site: earlier version still viewable', (await call('ownerA', 'GET', `${site.data.previewUrl}?v=1`)).status === 200)
+  check('site: download as HTML file', /attachment/.test((await fetch(`${base}${site.data.downloadUrl}`, { headers: { cookie: cookies.ownerA } })).headers.get('content-disposition') || ''))
+  const copy = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/duplicate`, {})
+  check('site: duplicated', copy.status === 201 && copy.data.duplicatedFrom === site.data.id && copy.data.currentVersion === 1)
+
+  /* Newsletter */
+  const newsletter = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/newsletters`, { submissionKey: 'n1', type: 'promotion', tone: 'dynamic', subject: 'Offre', ctaLabel: 'Réserver', ctaUrl: 'https://clinique.test/rdv' })
+  check('newsletter generated', newsletter.status === 201 && newsletter.data.content.subject)
+  check('newsletter: unsafe button link refused', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/newsletters`, { submissionKey: 'n2', ctaUrl: 'javascript:alert(1)' })).status === 400)
+  const mail = await call('ownerA', 'GET', newsletter.data.previewUrl)
+  check('newsletter: responsive e-mail HTML', /<table role="presentation"/.test(mail.text) && mail.text.includes('https://clinique.test/rdv') && !/<script/i.test(mail.text))
+  check('newsletter: edited as new version', (await call('ownerA', 'PATCH', `/api/studio/newsletters/${newsletter.data.id}`, { content: { ...newsletter.data.content, subject: 'Offre modifiée' } })).data.version === 2)
+  check('newsletter: other org cannot read', (await call('ownerB', 'GET', newsletter.data.previewUrl)).status === 404)
+
+  /* Mes créations */
+  const library = await call('ownerA', 'GET', `/api/studio/creations?profileId=${pid}`)
+  const types = new Set(library.data.map((item) => item.type))
+  check('library: all creation types listed', ['description', 'logo', 'brand', 'social', 'photo', 'site', 'newsletter'].every((type) => types.has(type)))
+  check('library: filter by type', (await call('ownerA', 'GET', '/api/studio/creations?type=newsletter')).data.every((item) => item.type === 'newsletter'))
+  check('library: other org sees nothing of A', !(await call('ownerB', 'GET', '/api/studio/creations')).data.some((item) => item.profileId === pid))
+  check('library: other org cannot archive', (await call('ownerB', 'POST', '/api/studio/creations/archive', { kind: 'site', id: copy.data.id })).status === 404)
+  await call('ownerA', 'POST', '/api/studio/creations/archive', { kind: 'site', id: copy.data.id })
+  check('library: archived creation hidden', !(await call('ownerA', 'GET', '/api/studio/creations')).data.some((item) => item.ref.id === copy.data.id))
+
+  /* Site professionnel avec mini-site joint */
+  const foreignSiteProfile = await call('ownerB', 'POST', '/api/studio/profiles', { companyName: 'Org B' })
+  const foreignSite = await call('ownerB', 'POST', `/api/studio/profiles/${foreignSiteProfile.data.id}/sites`, { submissionKey: 'wb' })
+  check('pro site: foreign mini-site refused', (await call('ownerA', 'POST', '/api/websites', { orgId: 'a', submissionKey: 'pw0', brief, studioWebsiteId: foreignSite.data.id })).status === 400)
+  const proRequest = await call('ownerA', 'POST', '/api/websites', { orgId: 'a', submissionKey: 'pw1', brief, studioWebsiteId: site.data.id })
+  check('pro site: request saved with AI reference', proRequest.status === 201 && (await call('ownerA', 'GET', `/api/websites/${proRequest.data.id}`)).data.studioWebsite?.id === site.data.id)
+  check('pro site: unassigned developer cannot view reference', (await call('dev2', 'GET', site.data.previewUrl)).status === 404)
+  await call('admin', 'POST', `/api/websites/${proRequest.data.id}/assign`, { developerId: 'dev2' })
+  check('pro site: assigned developer views AI reference', (await call('dev2', 'GET', site.data.previewUrl)).status === 200)
+  check('pro site: developer cannot edit the mini-site', (await call('dev2', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'x', mode: 'design' })).status === 403)
+
+  /* Contrôles d'administration */
+  check('admin controls: client cannot disable', (await call('ownerA', 'PATCH', '/api/studio/admin/settings', { enabled: false })).status === 403)
+  await call('admin', 'PATCH', '/api/studio/admin/settings', { geminiEnabled: false })
+  const disabled = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/descriptions/generate`, { submissionKey: 'd9' })
+  check('admin controls: disabled provider refuses generation', disabled.status === 503 && disabled.data.code === undefined && /désactivée/.test(disabled.data.error))
+  await call('admin', 'PATCH', '/api/studio/admin/settings', { geminiEnabled: true })
+  check('admin controls: activity visible to admin only', (await call('admin', 'GET', '/api/studio/admin/activity')).data.last7Days.total > 0 && (await call('ownerA', 'GET', '/api/studio/admin/activity')).status === 403)
+
+  /* Clés absentes : message clair, aucune génération simulée */
+  const bare = spawn(process.execPath, ['backend/server.mjs'], { env: { ...env, PORT: String(API + 10), GEMINI_API_KEY: '', MAGNIFIC_API_KEY: '' }, stdio: 'ignore' })
+  try {
+    const bareBase = `http://127.0.0.1:${API + 10}`
+    for (let i = 0; i < 80; i++) { try { if ((await fetch(`${bareBase}/api/health`)).ok) break } catch {} await new Promise((done) => setTimeout(done, 100)) }
+    const login = await fetch(`${bareBase}/api/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'ownerA@x.test', password }) })
+    const jar = login.headers.get('set-cookie').split(';')[0]
+    const bareConfig = await (await fetch(`${bareBase}/api/studio/config`, { headers: { cookie: jar } })).json()
+    check('missing keys: reported as not configured', bareConfig.gemini.configured === false && bareConfig.magnific.configured === false)
+    const refused = await fetch(`${bareBase}/api/studio/profiles/${pid}/descriptions/generate`, { method: 'POST', headers: { origin, cookie: jar, 'content-type': 'application/json' }, body: JSON.stringify({ submissionKey: 'nk' }) })
+    check('missing keys: clear message, no fake result', refused.status === 503 && (await refused.json()).error.includes('pas encore configuré'))
+  } finally { bare.kill() }
 } finally {
   console.log(`${passed} passed, ${failed} failed`)
   backend.kill()

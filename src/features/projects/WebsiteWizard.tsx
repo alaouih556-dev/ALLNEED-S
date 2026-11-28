@@ -23,16 +23,20 @@ const EMPTY = {
   sections: ['home', 'about', 'services', 'contact'] as string[], customSections: '', introduction: '', servicesDescription: '', productInfo: '', languages: ['fr'] as string[], whatsapp: false, contactForm: true, googleMaps: false, extraFeatures: '',
   objective: '', audience: '', marketingMessage: '', competitors: '', comments: '',
 }
-type Form = typeof EMPTY
+export type WizardForm = typeof EMPTY
+type Form = WizardForm
+/** Pré-remplissage depuis le Studio IA : profil d'entreprise et mini-sites IA utilisables comme référence. */
+export type WizardPrefill = { orgId: string; values: Partial<Form>; aiSites: Array<{ id: string; name: string }> }
 const lines = (value: string) => value.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean)
 const looksLikeUrl = (value: string) => { try { const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); return ['http:', 'https:'].includes(url.protocol) && url.hostname.includes('.') } catch { return false } }
 
-export function WebsiteWizard() {
+export function WebsiteWizard({ prefill, embedded = false }: { prefill?: WizardPrefill; embedded?: boolean } = {}) {
   const auth = useAuth()
   const lang = useLang()
   const [meta, setMeta] = useState<WebsiteMeta | null>(null)
   const [orgId, setOrgId] = useState('')
-  const [form, setForm] = useState<Form>(EMPTY)
+  const [form, setForm] = useState<Form>({ ...EMPTY, ...(prefill?.values || {}) })
+  const [aiSiteId, setAiSiteId] = useState(prefill?.aiSites[0]?.id || '')
   const [files, setFiles] = useState<WebsiteFile[]>([])
   const [uploading, setUploading] = useState(0)
   const [step, setStep] = useState(0)
@@ -46,12 +50,13 @@ export function WebsiteWizard() {
   const applyOrg = (id: string, source: WebsiteMeta) => {
     setOrgId(id)
     const org = source.organizations.find((item) => item.id === id)
-    if (org) setForm((current) => ({ ...current, company: org.name, sector: org.sector || current.sector, city: org.city || current.city, contactName: org.contactName || current.contactName, email: org.contactEmail || current.email, phone: org.contactPhone || current.phone }))
+    if (org) setForm((current) => ({ ...current, company: current.company || org.name, sector: org.sector || current.sector, city: current.city || org.city, contactName: current.contactName || org.contactName, email: current.email || org.contactEmail, phone: current.phone || org.contactPhone }))
   }
   useEffect(() => {
     apiRequest<WebsiteMeta>('/api/websites/meta').then((payload) => {
       setMeta(payload)
-      if (payload.organizations.length === 1) applyOrg(payload.organizations[0].id, payload)
+      if (prefill?.orgId && payload.organizations.some((org) => org.id === prefill.orgId)) applyOrg(prefill.orgId, payload)
+      else if (payload.organizations.length === 1) applyOrg(payload.organizations[0].id, payload)
     }).catch((cause) => setError((cause as Error).message))
   }, [])
 
@@ -116,7 +121,7 @@ export function WebsiteWizard() {
     setError('')
     try {
       const brief = { ...form, socialLinks: lines(form.socialLinks), inspirationUrls: lines(form.inspirationUrls) }
-      setDone(await postJson<WebsiteSummary>('/api/websites', { submissionKey: submissionKey.current, orgId, brief, fileIds: files.map((file) => file.id) }))
+      setDone(await postJson<WebsiteSummary>('/api/websites', { submissionKey: submissionKey.current, orgId, brief, fileIds: files.map((file) => file.id), studioWebsiteId: aiSiteId || undefined }))
       window.scrollTo({ top: 0 })
     } catch (cause) {
       setError((cause as Error).message)
@@ -131,7 +136,7 @@ export function WebsiteWizard() {
 
   return (
     <div ref={top} className="mx-auto max-w-4xl">
-      <PageHeader eyebrow="Sites web" title="Créez votre site web" description="Parlez-nous de votre activité : notre équipe préparera un aperçu personnalisé de votre site." />
+      {embedded ? null : <PageHeader eyebrow="Sites web" title="Créez votre site web" description="Parlez-nous de votre activité : notre équipe préparera un aperçu personnalisé de votre site." />}
       <ol className="pj-stepper" aria-label="Étapes">
         {STEPS.map((label, index) => (
           <li key={label} className={cn(index === step && 'is-on', index < step && 'is-done')}>
@@ -145,7 +150,15 @@ export function WebsiteWizard() {
         <div className="space-y-5 p-5 sm:p-7">
           {step === 0 ? (
             <>
-              {!isClient ? (
+              {prefill?.aiSites.length ? (
+                <Field label="Mini-site IA comme référence de design" hint="Notre équipe s’en inspire pour préparer votre site professionnel.">
+                  <Select value={aiSiteId} onChange={(event) => setAiSiteId(event.target.value)}>
+                    <option value="">Aucun</option>
+                    {prefill.aiSites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+                  </Select>
+                </Field>
+              ) : null}
+              {!isClient && !prefill ? (
                 <Field label="Client" required>
                   <Select value={orgId} onChange={(event) => { setFiles([]); applyOrg(event.target.value, meta) }}>
                     <option value="">Choisir une entreprise…</option>
@@ -296,10 +309,11 @@ function Confirmation({ request }: { request: WebsiteSummary }) {
       <Panel>
         <div className="p-7 text-center sm:p-10">
           <span className="pj-success"><CheckCircle2 size={30} /></span>
-          <h1 className="mt-5 font-display text-2xl font-extrabold text-ink-950">Votre demande de site web a bien été reçue !</h1>
-          <p className="mt-3 text-sm leading-relaxed text-ink-600">Merci d’avoir choisi ALLNEEDS. Notre équipe prépare votre aperçu personnalisé.</p>
-          <p className="pj-estimate"><Clock3 size={15} />Temps de préparation estimé : environ 30 minutes.</p>
-          <p className="text-sm leading-relaxed text-ink-600">Vous recevrez une notification dans votre compte ALLNEEDS dès que votre aperçu sera disponible.</p>
+          <h1 className="mt-5 font-display text-2xl font-extrabold text-ink-950">Votre demande a bien été reçue !</h1>
+          <p className="mt-3 text-sm leading-relaxed text-ink-600">Notre équipe prépare votre site web personnalisé.</p>
+          <p className="pj-estimate"><Clock3 size={15} />Délai estimé : environ 30 minutes.</p>
+          <p className="text-sm leading-relaxed text-ink-600">Vous recevrez une notification dès que votre site sera disponible.</p>
+          <p className="mt-2 text-xs text-ink-500">Ce délai est une estimation : la préparation est réalisée par notre équipe.</p>
           <p className="mt-4 text-xs text-ink-500">Référence {request.reference}</p>
           <Link to={`/sites-web/${request.id}` as never} className="mt-6 inline-block"><Button size="lg">Suivre ma demande<ArrowRight size={16} /></Button></Link>
         </div>

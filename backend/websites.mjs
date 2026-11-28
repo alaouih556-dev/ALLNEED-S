@@ -204,6 +204,7 @@ export function createWebsites({ db, saveDb, json, readBody, audit, access, stor
       ...out,
       brief: request.brief,
       files: files.map(fileOut),
+      studioWebsite: (() => { const site = request.studioWebsiteId && (db.studioWebsites || []).find((item) => item.id === request.studioWebsiteId); return site ? { id: site.id, name: site.name, previewUrl: `/api/studio/sites/${site.id}/preview` } : null })(),
       events: events.map((item) => ({ id: item.id, type: item.type, createdAt: item.createdAt, actorName: team ? nameOf(item.actorId) : null, from: item.detail.from || null, to: item.detail.to || null, message: item.detail.message || null })),
       deliveries: db.websiteDeliveries.filter((item) => item.requestId === request.id).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).map(({ id, url, embeddable, publishedAt, version }) => ({ id, url, embeddable, publishedAt, version })),
       revisions: db.websiteRevisions.filter((item) => item.requestId === request.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((item) => ({ id: item.id, message: item.message, createdAt: item.createdAt, authorName: team ? nameOf(item.createdBy) : null })),
@@ -242,10 +243,17 @@ export function createWebsites({ db, saveDb, json, readBody, audit, access, stor
     if (fileIds.length > MAX_FILES) throw httpError(400, 'trop de fichiers')
     const files = fileIds.map((fileId) => db.managedFiles.find((item) => item.id === fileId && item.scope === 'website' && !item.requestId && item.ownerId === user.id && item.orgId === orgId))
     if (files.some((file) => !file)) throw httpError(400, 'fichier invalide')
+    // Mini-site IA joint comme référence de design : même entreprise, accessible par l'auteur de la demande.
+    let studioWebsiteId = null
+    if (body.studioWebsiteId) {
+      const site = (db.studioWebsites || []).find((item) => item.id === body.studioWebsiteId && !item.archived)
+      if (!site || site.orgId !== orgId) throw httpError(400, 'mini-site IA invalide pour cette entreprise')
+      studioWebsiteId = site.id
+    }
     const now = nowIso()
     const client = access.isClient(user) ? user : db.users.find((item) => item.role === 'dirigeant' && (item.orgIds || []).includes(orgId))
     const commercial = user.role === 'concierge' ? user : db.users.find((item) => item.role === 'concierge' && item.active !== false && (item.orgIds || []).includes(orgId))
-    const request = { id, reference: `WEB-${now.slice(0, 10).replace(/-/g, '')}-${id.slice(4, 10).toUpperCase()}`, orgId, createdBy: user.id, clientId: client?.id || null, commercialId: commercial?.id || null, developerId: null, status: 'new', progress: 0, previewUrl: null, brief, createdAt: now, updatedAt: now }
+    const request = { id, reference: `WEB-${now.slice(0, 10).replace(/-/g, '')}-${id.slice(4, 10).toUpperCase()}`, orgId, createdBy: user.id, clientId: client?.id || null, commercialId: commercial?.id || null, developerId: null, status: 'new', progress: 0, previewUrl: null, studioWebsiteId, brief, createdAt: now, updatedAt: now }
     db.websiteRequests.push(request)
     for (const file of files) file.requestId = id
     record(request, user, 'created', { to: 'new' })

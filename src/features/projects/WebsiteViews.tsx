@@ -196,6 +196,14 @@ export function WebsiteDetailPage({ id, mode }: { id: string; mode: 'client' | '
       <div className="pj-detail">
         <div className="space-y-5">
           {request.websiteUrl ? <Delivery request={request} canRevise={Boolean(canRevise)} busy={busy} onRevise={(message) => act('revisions', { message })} /> : null}
+          {request.studioWebsite ? (
+            <Panel title="Mini-site IA joint" description="Référence de design générée dans le Studio IA. Aperçu isolé, sans script.">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+                <strong className="text-sm text-ink-900">{request.studioWebsite.name}</strong>
+                <a href={request.studioWebsite.previewUrl} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="outline"><ExternalLink size={14} />Ouvrir l’aperçu</Button></a>
+              </div>
+            </Panel>
+          ) : null}
           {mode !== 'client' ? <TeamActions request={request} mode={mode} meta={meta} busy={busy} act={act} /> : null}
           <BriefView request={request} />
         </div>
@@ -216,7 +224,7 @@ function Delivery({ request, canRevise, busy, onRevise }: { request: WebsiteDeta
   const [message, setMessage] = useState('')
   const url = request.websiteUrl as string
   return (
-    <Panel title="Votre aperçu de site est prêt !" description="Votre aperçu personnalisé est maintenant disponible.">
+    <Panel title="Votre site web est prêt !" description="Votre site personnalisé est maintenant disponible.">
       {request.embeddable ? <iframe title={`Aperçu de ${request.company}`} src={url} className="pj-preview" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" loading="lazy" /> : null}
       <div className="space-y-3 p-5">
         <div className="flex flex-wrap gap-2">

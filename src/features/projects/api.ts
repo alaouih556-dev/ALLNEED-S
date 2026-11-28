@@ -19,6 +19,7 @@ export type WebsiteSummary = {
 export type WebsiteEvent = { id: string; type: string; createdAt: string; actorName: string | null; from: WebsiteStatus | null; to: WebsiteStatus | null; message: string | null }
 export type WebsiteDetail = WebsiteSummary & {
   brief: WebsiteBrief; files: WebsiteFile[]; events: WebsiteEvent[]
+  studioWebsite?: { id: string; name: string; previewUrl: string } | null
   deliveries: Array<{ id: string; url: string; embeddable: boolean; publishedAt: string; version: number }>
   revisions: Array<{ id: string; message: string; createdAt: string; authorName: string | null }>
   notes?: Array<{ id: string; text: string; authorName: string | null; createdAt: string }>

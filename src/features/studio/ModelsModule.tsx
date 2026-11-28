@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, Box, Download, ImagePlus, Images, Loader2, Megaphone, Orbit, RefreshCcw, Sparkles, Trash2, Wand2 } from 'lucide-react'
-import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Field, Input, Select, Textarea } from '@/components/ui'
 import { EmptyBox, LoadingRows, Panel } from '@/components/admin-kit'
 import { apiRequest } from '@/lib/accompagnement'
 import { cn } from '@/lib/utils'
-import { formatDateTime, GENERATION_STATUS, newKey, postJson, uploadImage, type StudioAsset, type StudioGeneration, type StudioInput, type StudioPayload, type StudioWorkflow } from './api'
+import { formatDateTime, GENERATION_STATUS, newKey, postJson, uploadImage, type StudioAsset, type StudioGeneration, type StudioInput, type StudioPayload, type StudioWorkflow } from '@/features/projects/api'
+import { ModuleHeader, useStudio } from './kit'
 
 const FLOW_ICONS: Record<string, typeof Wand2> = { 'photo-image': Wand2, 'product-ads': Megaphone, 'photo-3d-ad': Box, 'photo-3d-360': Orbit }
 const ACTIVE = new Set(['submitting', 'running'])
 type Upload = { id: string; name: string; url: string }
 
-export function StudioPage() {
+/* ---------- 8. 3D & 360° : workflows Magnific privés, conservés tels quels ---------- */
+export function ModelsModule() {
+  const { profile } = useStudio()
   const [data, setData] = useState<StudioPayload | null>(null)
   const [history, setHistory] = useState<StudioGeneration[]>([])
   const [loading, setLoading] = useState(true)
@@ -50,7 +52,8 @@ export function StudioPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Studio IA" title="Créez vos visuels avec l’IA" description="Choisissez un workflow, ajoutez votre photo et lancez la génération. Vos résultats restent privés et disponibles dans votre historique." />
+      <ModuleHeader icon={<Orbit size={20} />} title="3D & 360°" description="Vos workflows Magnific : photo vers image, visuels publicitaires, modèle 3D et présentation 360°. Chaque workflow est vérifié auprès de Magnific avant d’être proposé." provider="Magnific" />
+      <Alert tone="info" className="mb-5">Ces workflows privés sont exécutés uniquement si votre compte Magnific les expose à l’API. Les rendus 3D sont livrés sous forme d’images ou de vidéos : aucune image fixe n’est présentée comme un modèle 3D interactif.</Alert>
       {error ? <Alert tone="danger" className="mb-5">{error}</Alert> : null}
       {loading ? <Panel><LoadingRows count={4} /></Panel> : null}
       {data && !data.configured ? (
@@ -72,7 +75,7 @@ export function StudioPage() {
             })}
           </div>
           <div className="pj-studio-layout">
-            {workflow ? <RunForm key={workflow.key} workflow={workflow} organizations={data.organizations} onCreated={upsert} /> : null}
+            {workflow ? <RunForm key={workflow.key} workflow={workflow} organizations={data.organizations} defaultOrgId={profile.orgId || ''} onCreated={upsert} /> : null}
             <Panel title="Historique" description="Vos générations et leurs résultats." action={<Button size="sm" variant="ghost" onClick={() => void load()}><RefreshCcw size={14} />Actualiser</Button>}>
               {history.length ? <div className="pj-gen-list">{history.map((item) => <GenerationCard key={item.id} generation={item} />)}</div> : <EmptyBox icon={<Images size={20} />} title="Aucune génération" text="Vos créations apparaîtront ici." />}
             </Panel>
@@ -84,10 +87,10 @@ export function StudioPage() {
   )
 }
 
-function RunForm({ workflow, organizations, onCreated }: { workflow: StudioWorkflow; organizations: StudioPayload['organizations']; onCreated: (item: StudioGeneration) => void }) {
+function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflow: StudioWorkflow; organizations: StudioPayload['organizations']; defaultOrgId: string; onCreated: (item: StudioGeneration) => void }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(workflow.inputs.filter((input) => input.type !== 'creation' && input.defaultValue != null).map((input) => [input.id, String(input.defaultValue)])))
   const [uploads, setUploads] = useState<Record<string, Upload>>({})
-  const [orgId, setOrgId] = useState('')
+  const [orgId, setOrgId] = useState(organizations.some((org) => org.id === defaultOrgId) ? defaultOrgId : '')
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -192,7 +195,8 @@ function AssetView({ asset }: { asset: StudioAsset }) {
   if (!asset.available) return <div className="pj-asset-expired">Fichier expiré</div>
   return (
     <figure className="pj-asset">
-      {asset.type === 'image' ? <img src={asset.url} alt="Résultat généré" loading="lazy" /> : asset.type === 'video' ? <video src={asset.url} controls playsInline preload="metadata" /> : <audio src={asset.url} controls />}
+      {asset.type === 'image' ? <img src={asset.url} alt="Rendu généré (image fixe)" loading="lazy" /> : asset.type === 'video' ? <video src={asset.url} controls playsInline loop preload="metadata" aria-label="Rendu vidéo (rotation 360° si le workflow la produit)" /> : <audio src={asset.url} controls />}
+      <figcaption className="pj-asset-type">{asset.type === 'image' ? 'Image' : asset.type === 'video' ? 'Vidéo' : 'Audio'}</figcaption>
       <a href={asset.downloadUrl} download aria-label="Télécharger" className="pj-asset-dl"><Download size={15} /></a>
     </figure>
   )

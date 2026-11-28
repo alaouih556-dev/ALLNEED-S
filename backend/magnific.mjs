@@ -342,7 +342,7 @@ export function createMagnific({ db, saveDb, json, readBody, audit, access, stor
     }
 
     if (path === '/generations' && M === 'GET') {
-      const list = db.magnificGenerations.filter((item) => canSee(user, item)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200)
+      const list = db.magnificGenerations.filter((item) => !item.archived && canSee(user, item)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200)
       return send(200, list.map((item) => generationOut(item, user)))
     }
     if (path === '/generations' && M === 'POST') {

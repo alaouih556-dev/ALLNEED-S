@@ -14,6 +14,7 @@ import { createStorage } from './storage.mjs'
 import { createProjectAccess } from './project-access.mjs'
 import { createWebsites } from './websites.mjs'
 import { createMagnific } from './magnific.mjs'
+import { createStudio } from './studio.mjs'
 
 const scrypt = promisify(scryptCallback)
 // Vercel : pas de disque durable, chaque requête relit et écrit directement Supabase.
@@ -43,6 +44,12 @@ const PROJECT_TABLES = {
   managedFiles: 'v46_managed_files', websiteRequests: 'v46_website_requests', websiteEvents: 'v46_website_events', websiteDeliveries: 'v46_website_deliveries',
   websiteRevisions: 'v46_website_revisions', websiteNotes: 'v46_website_notes', websiteImports: 'v46_website_imports', magnificGenerations: 'v46_magnific_generations',
 }
+/** Studio IA reconstruit : tables isolées, une table absente (migration non appliquée) ne bloque jamais le reste. */
+const STUDIO_TABLES = {
+  studioProfiles: 'v46_studio_profiles', studioBrands: 'v46_studio_brands', studioWorkspaces: 'v46_studio_workspaces', studioGenerations: 'v46_studio_generations',
+  studioAssets: 'v46_studio_assets', studioWebsites: 'v46_studio_websites', studioWebsiteVersions: 'v46_studio_website_versions', studioNewsletters: 'v46_studio_newsletters',
+  studioSocialPosts: 'v46_studio_social_posts', studioSettings: 'v46_studio_settings',
+}
 
 const emptyDb = () => ({
   users: [], orgs: [], diagnostics: [], needs: [], consents: [], registrations: [], invitations: [],
@@ -51,6 +58,7 @@ const emptyDb = () => ({
   orgTasks: [], orgStrategies: [], orgSettings: [],
   crmDatabases: [], crmContacts: [], crmCalls: [], crmAppointments: [], crmCampaigns: [], crmZones: [], crmActivity: [], crmImports: [], crmSettings: [],
   ...Object.fromEntries(Object.keys(PROJECT_TABLES).map((key) => [key, []])),
+  ...Object.fromEntries(Object.keys(STUDIO_TABLES).map((key) => [key, []])),
 })
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
@@ -62,7 +70,7 @@ let remoteSaveQueue = Promise.resolve()
 
 function normalizeDb(input) {
   const data = input && typeof input === 'object' ? input : emptyDb()
-  for (const key of ['users','orgs','diagnostics','needs','consents','registrations','invitations','missions','offers','documents','messages','meetings','quotes','notifications','needsSubscriptions','saasSubscriptions','conversations','orgTasks','orgStrategies','orgSettings', ...Object.keys(PROJECT_TABLES), ...Object.keys(CRM_COLLECTIONS)]) if (!Array.isArray(data[key])) data[key] = []
+  for (const key of ['users','orgs','diagnostics','needs','consents','registrations','invitations','missions','offers','documents','messages','meetings','quotes','notifications','needsSubscriptions','saasSubscriptions','conversations','orgTasks','orgStrategies','orgSettings', ...Object.keys(PROJECT_TABLES), ...Object.keys(STUDIO_TABLES), ...Object.keys(CRM_COLLECTIONS)]) if (!Array.isArray(data[key])) data[key] = []
   return data
 }
 
@@ -135,6 +143,8 @@ async function loadDb(includeCrm = true) {
     data.users = userRows.map((row) => ({ ...(row.metadata || {}), id: row.id, email: row.email, role: row.role, orgIds: row.role === 'admin' ? ['*'] : row.role === 'concierge' ? (assignments.get(row.id) || []) : row.organization_id ? [row.organization_id] : [], sectors: row.sectors || [], name: row.name, active: row.active !== false, passwordHash: row.password_hash, passwordConfigured: row.password_configured === true, permissions: row.permissions || [] }))
     data.invitations = inviteRows.map((row) => ({ ...(row.metadata || {}), id: row.id, orgId: row.organization_id, email: row.email, name: row.name, role: row.role, permissions: row.permissions || [], kind: row.kind, metadata: row.invitation_metadata || {}, tokenHash: row.token_hash, createdBy: row.created_by, createdAt: row.created_at, expiresAt: row.expires_at, usedAt: row.used_at, revokedAt: row.revoked_at, lastEmailAt: row.last_email_at, lastEmailStatus: row.last_email_status, lastEmailError: row.last_email_error }))
     Object.keys(COLLECTION_TABLES).forEach((key,index) => { data[key] = collectionRows[index].map((row) => row.payload || { id: row.id, orgId: row.organization_id }) })
+    const studioRows = await Promise.all(Object.values(STUDIO_TABLES).map(remoteRowsOptional))
+    Object.keys(STUDIO_TABLES).forEach((key, index) => { data[key] = studioRows[index].map((row) => row.payload || { id: row.id, orgId: row.organization_id }) })
     if (includeCrm) {
       const crmRows = await Promise.all(Object.values(CRM_COLLECTIONS).map(remoteRowsOptional))
       Object.keys(CRM_COLLECTIONS).forEach((key, index) => { data[key] = crmRows[index].map((row) => row.payload || { id: row.id }) })
@@ -155,6 +165,9 @@ function buildRemoteRows(data, includeCrm) {
   tables.set('v46_concierge_organizations', data.users.filter((user) => user.role === 'concierge').flatMap((user) => (user.orgIds || []).filter((id) => id !== '*').map((orgId) => ({ id: `${user.id}:${orgId}`, concierge_user_id: user.id, organization_id: orgId }))))
   tables.set('v46_invitations', data.invitations.map((inv) => ({ id: inv.id, organization_id: inv.orgId || null, email: inv.email, name: inv.name || '', role: inv.role, permissions: inv.permissions || [], kind: inv.kind, invitation_metadata: inv.metadata || {}, token_hash: inv.tokenHash, created_by: inv.createdBy || null, created_at: inv.createdAt, expires_at: inv.expiresAt, used_at: inv.usedAt || null, revoked_at: inv.revokedAt || null, last_email_at: inv.lastEmailAt || null, last_email_status: inv.lastEmailStatus || null, last_email_error: inv.lastEmailError || null, metadata: {} })))
   for (const [key, table] of Object.entries(COLLECTION_TABLES)) {
+    tables.set(table, (data[key] || []).filter((item) => item?.id).map((item) => ({ id: item.id, organization_id: item.orgId || null, payload: item })))
+  }
+  for (const [key, table] of Object.entries(STUDIO_TABLES)) {
     tables.set(table, (data[key] || []).filter((item) => item?.id).map((item) => ({ id: item.id, organization_id: item.orgId || null, payload: item })))
   }
   if (includeCrm) {
@@ -189,18 +202,23 @@ async function deleteRows(table, current, previous) {
  * (autre instance, autre poste) n'est jamais supprimée parce qu'elle manque en mémoire.
  */
 async function applyRemoteRows(tables) {
-  const crmTables = new Set(Object.values(CRM_COLLECTIONS))
+  const crmTables = new Set([...Object.values(CRM_COLLECTIONS), ...Object.values(STUDIO_TABLES)])
   const entries = [...tables].map(([table, rows]) => ({ table, current: rowsById(rows), previous: remoteBaseline.get(table) || new Map() }))
   const core = entries.filter((entry) => !crmTables.has(entry.table))
   for (const { table, current, previous } of core) await upsertRows(table, current, previous)
   for (const { table, current, previous } of [...core].reverse()) await deleteRows(table, current, previous)
   for (const { table, current } of core) remoteBaseline.set(table, current)
   // CRM en dernier : une table CRM absente (migration non appliquée) ne bloque pas le reste de la synchronisation.
+  // Tables isolées (CRM, Studio IA) : chacune réussit ou échoue seule, sans bloquer les suivantes.
+  const failures = []
   for (const { table, current, previous } of entries.filter((entry) => crmTables.has(entry.table))) {
-    await upsertRows(table, current, previous)
-    await deleteRows(table, current, previous)
-    remoteBaseline.set(table, current)
+    try {
+      await upsertRows(table, current, previous)
+      await deleteRows(table, current, previous)
+      remoteBaseline.set(table, current)
+    } catch (error) { failures.push(`${table}: ${error.message}`) }
   }
+  if (failures.length) throw new Error(`tables isolées non synchronisées (${failures.join(' ; ')})`)
 }
 
 let pendingCommit = false
@@ -1138,6 +1156,7 @@ const accounts = createAccounts({ db, saveDb, json, readBody, audit, organizatio
 const projectAccess = createProjectAccess({ db, accessFailure })
 const projectStorage = createStorage({ supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, localRoot: ROOT })
 const websites = createWebsites({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, pushNotification, notifyAdmins, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN })
+const studio = createStudio({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, signingSecret: sessionSecret, supabaseUrl: SUPABASE_URL })
 const magnific = createMagnific({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, persistNow: async () => { if (serverless) await commitRemote(); else await remoteSaveQueue } })
 
 const failures = new Map()
@@ -1340,6 +1359,8 @@ async function routeRequest(req, res) {
       return json(res, 200, { ok: true, user: safeUser(target) }, cors)
     }
 
+    // Images des aperçus Studio : liens signés et temporaires, sans cookie (aperçu isolé).
+    if (await studio.handlePublic(req, res, url, cors)) return
     const user = sessionUser(req)
     if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && url.pathname.startsWith('/api/') && !requireSameOrigin(req, res)) return
@@ -1355,6 +1376,7 @@ async function routeRequest(req, res) {
     if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/') && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé au CRM et à la présentation commerciale' }, cors)
     if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/') && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
     if (await websites.handle(req, res, url, user, cors)) return
+    if (await studio.handle(req, res, url, user, cors)) return
     if (await magnific.handle(req, res, url, user, cors)) return
     if (await accounts.handle(req, res, url, user, cors)) return
     if (await organization.handle(req, res, url, user, cors)) return
