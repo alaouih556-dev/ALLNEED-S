@@ -37,7 +37,8 @@
     "test:studio": "node scripts/test-websites-studio.mjs",
     "test:gemini:live": "node scripts/test-gemini-live.mjs",
     "i18n:sectors": "node scripts/sync-sector-translations.mjs",
-    "test:sector-experience": "node scripts/test-sector-experience.mjs"
+    "test:sector-experience": "node scripts/test-sector-experience.mjs",
+    "test:origin": "node scripts/test-origin.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.39",

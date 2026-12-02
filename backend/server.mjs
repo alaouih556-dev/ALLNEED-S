@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { isSameOrigin as sameHostOrigin, requestOrigin as publicOrigin } from './origin.mjs'
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
@@ -32,6 +33,8 @@ const FRONTEND_ORIGIN = (process.env.ALLNEEDS_FRONTEND_ORIGIN || 'http://127.0.0
 // Origines autorisées : ALLNEEDS_FRONTEND_ORIGIN + liste CORS_ORIGINS (séparées par des virgules)
 const ALLOWED_ORIGINS = new Set([FRONTEND_ORIGIN, ...(process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)])
 const isAllowedOrigin = (origin) => ALLOWED_ORIGINS.has(origin)
+const isSameOrigin = (origin, req) => sameHostOrigin(origin, req, serverless)
+const requestOrigin = (req) => publicOrigin(req, serverless)
 const isProduction = serverless || process.env.NODE_ENV === 'production'
 const sessionSecret = process.env.ALLNEEDS_SESSION_SECRET || (!isProduction ? randomBytes(32).toString('base64url') : '')
 
@@ -673,7 +676,8 @@ function cookie(value, maxAge) {
 
 function requireSameOrigin(req, res) {
   const origin = req.headers.origin
-  if (origin && !isAllowedOrigin(origin)) {
+  if (origin && !isAllowedOrigin(origin) && !isSameOrigin(origin, req)) {
+    console.warn(`[origin] refusée: ${origin} (hôte ${requestOrigin(req) || 'inconnu'})`)
     json(res, 403, { error: 'origine refusée' })
     return false
   }
