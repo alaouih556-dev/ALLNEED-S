@@ -1,5 +1,12 @@
 {
  "phrases": {
+  "Filtrer le schéma par secteur": "Filter the diagram by sector",
+  "Les entreprises et partenaires avec lesquels nous avons travaillé, rangés par secteur. Chacune figure ici avec son accord.": "The companies and partners we have worked with, grouped by sector. Each one is listed here with its consent.",
+  "Voir le secteur": "View the sector",
+  "Voir les secteurs": "View the sectors",
+  "Les premières références arrivent.": "Our first references are on their way.",
+  "Aucune entreprise publiée dans ce secteur pour l’instant.": "No company published in this sector yet.",
+  "Nous publions une entreprise ici seulement une fois l’accompagnement terminé et avec son accord. En attendant, découvrez comment nous travaillons dans votre secteur.": "We only list a company here once our work together is finished, and with its consent. In the meantime, see how we work in your sector.",
   "— commentaire": "— comment",
   "— coût annuel HT": "— annual cost excl. tax",
   "— écart": "— gap",
