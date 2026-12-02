@@ -10,7 +10,6 @@ import { initI18n } from '@/i18n'
 initI18n()
 
 const container = document.getElementById('root')
-
 if (!container) throw new Error('Élément #root introuvable')
 
 createRoot(container).render(
