@@ -19,6 +19,8 @@ type Registration = {
   appointmentDate: string
   appointmentSlot: string
   appointmentStatus?: string
+  /** Réponses aux questions du secteur (« Faire le point gratuitement »). */
+  assessment?: Array<{ id: string; question: string; labels: string[] }>
   status: string
   conciergeId?: string | null
   concierge?: Concierge | null
@@ -188,6 +190,14 @@ function AdminRegistrations() {
                       {item.appointmentDate ? <span className="inline-flex items-center gap-1"><CalendarClock size={12} />{new Date(item.appointmentDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} {item.appointmentSlot}{item.appointmentStatus === 'valide' ? ' · confirmé' : ' · à confirmer'}</span> : null}
                       {item.concierge ? <span className="inline-flex items-center gap-1 font-medium text-ink-700"><UsersRound size={12} />{item.concierge.name}</span> : null}
                     </div>
+                    {item.assessment?.length ? (
+                      <details className="mt-2 text-xs text-ink-600">
+                        <summary className="cursor-pointer font-semibold text-ink-700">Réponses sur l’activité ({item.assessment.length})</summary>
+                        <dl className="mt-1.5 grid gap-1">
+                          {item.assessment.map((entry) => <div key={entry.id}><dt className="inline font-medium text-ink-800">{entry.question} </dt><dd className="inline">{entry.labels.join(', ')}</dd></div>)}
+                        </dl>
+                      </details>
+                    ) : null}
                   </div>
                 </div>
 

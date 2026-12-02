@@ -6,6 +6,8 @@ import { AuthLayout } from '@/components/AuthLayout'
 import { Note } from '@/components/marketing'
 import { Checkbox, Field, Input } from '@/components/ui'
 import { SECTORS_CONFIG, getSector, type SectorSlug } from '@/lib/sectors'
+import { onSectorChange, readSelectedSector, selectSector } from '@/lib/sector-filter'
+import { SECTOR_UI, assessmentFor, getExperience, type AssessmentQuestion } from '@/sectors'
 import type { AccessTier } from '@/types'
 
 export const Route = createFileRoute('/inscription')({
@@ -25,7 +27,16 @@ export const Route = createFileRoute('/inscription')({
   }),
 })
 
-const STEP_LABELS = ['Votre établissement', 'Votre contact', 'Votre créneau', 'Récapitulatif']
+const STEP_LABELS = ['Votre établissement', SECTOR_UI.assessment.step.fr, 'Votre contact', 'Votre créneau', 'Récapitulatif']
+type Answers = Record<string, string | string[]>
+const answered = (value: string | string[] | undefined) => (Array.isArray(value) ? value.length > 0 : Boolean(value))
+/** Réponses envoyées avec la demande : identifiant stable, question et réponses telles qu'affichées. */
+function assessmentPayload(questions: AssessmentQuestion[], answers: Answers) {
+  return questions.filter((question) => answered(answers[question.id])).map((question) => {
+    const values = ([] as string[]).concat(answers[question.id] as string | string[])
+    return { id: question.id, question: question.label.fr, kind: question.kind, values, labels: values.map((value) => question.options.find((option) => option.value === value)?.label.fr ?? value) }
+  })
+}
 const APPOINTMENT_SLOTS = ['09:00 – 10:30', '10:00 – 11:30', '14:00 – 15:30', '16:00 – 17:30']
 
 type Situation = 'entreprise_existante' | 'creation' | 'investisseur'
@@ -44,13 +55,16 @@ const FORMATS: { value: Format; label: string; icon: LucideIcon }[] = [
 ]
 
 function InscriptionPage() {
-  const { offre: offreFromUrl, secteur: sectorFromUrl } = Route.useSearch()
+  const { offre: offreFromUrl, secteur: sectorFromSearch } = Route.useSearch()
+  // Secteur transmis par le lien, sinon celui choisi sur le site (mémorisé), pour que toute inscription garde le secteur.
+  const sectorFromUrl = sectorFromSearch ?? readSelectedSector() ?? undefined
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [form, setForm] = useState({
     situation: 'entreprise_existante' as Situation, org: '', kind: '', sector: (sectorFromUrl ?? '') as SectorSlug | '', workspaceProfile: sectorFromUrl ? getSector(sectorFromUrl)!.establishmentTypes[0].value : '', city: '', size: '',
     name: '', role: '', email: '', phone: '', appointmentDate: '', appointmentSlot: APPOINTMENT_SLOTS[0], appointmentFormat: 'visio' as Format, accept: false,
   })
+  const [answers, setAnswers] = useState<Answers>({})
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -64,25 +78,49 @@ function InscriptionPage() {
   }, [step])
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) { setForm((v) => ({ ...v, [key]: value })) }
-  function setSector(sector: SectorSlug) { setForm((v) => ({ ...v, sector, workspaceProfile: getSector(sector)!.establishmentTypes[0].value })) }
-  useEffect(() => { if (sectorFromUrl) setSector(sectorFromUrl) }, [sectorFromUrl])
+  // Secteur déjà choisi sur le site : on n'affiche que celui-ci (avec « Changer »), pas toute la liste.
+  const [pickingSector, setPickingSector] = useState(!sectorFromUrl)
+  function setSector(sector: SectorSlug, remember = true) {
+    setForm((v) => (v.sector === sector ? v : { ...v, sector, workspaceProfile: getSector(sector)!.establishmentTypes[0].value }))
+    setPickingSector(false)
+    if (remember) selectSector(sector)
+  }
+  // Les réponses dépendent des questions du secteur : on repart de zéro quand il change.
+  const answeredSector = useRef(form.sector)
+  useEffect(() => { if (answeredSector.current !== form.sector) { answeredSector.current = form.sector; setAnswers({}) } }, [form.sector])
+  useEffect(() => { if (sectorFromUrl) setSector(sectorFromUrl, false) }, [sectorFromUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Changement depuis le sélecteur de l'en-tête pendant l'inscription.
+  useEffect(() => onSectorChange((choice) => {
+    if (choice.mode === 'sector' && choice.sector) setSector(choice.sector, false)
+    else if (choice.mode === 'all') setPickingSector(true)
+  }), []) // eslint-disable-line react-hooks/exhaustive-deps
   const selectedSector = getSector(form.sector)
+  const experience = getExperience(form.sector)?.experience ?? null
+  const questions = assessmentFor(form.sector)
+  function answer(question: AssessmentQuestion, value: string) {
+    setAnswers((current) => {
+      if (question.kind === 'single') return { ...current, [question.id]: value }
+      const list = Array.isArray(current[question.id]) ? (current[question.id] as string[]) : []
+      return { ...current, [question.id]: list.includes(value) ? list.filter((item) => item !== value) : [...list, value] }
+    })
+  }
   function validate(current: number) {
     if (current === 0 && !form.sector) return 'Choisissez votre secteur.'
     if (current === 0 && !form.org.trim()) return 'Indiquez le nom de votre établissement.'
-    if (current === 1 && (!form.name.trim() || !form.email.includes('@'))) return 'Nom et adresse e-mail valides sont nécessaires.'
-    if (current === 2 && !form.appointmentDate) return 'Choisissez la date de votre rendez-vous.'
-    if (current === 3 && !form.accept) return 'Vous devez accepter les conditions.'
+    if (current === 1 && questions.some((question) => question.required && !answered(answers[question.id]))) return SECTOR_UI.assessment.required.fr
+    if (current === 2 && (!form.name.trim() || !form.email.includes('@'))) return 'Nom et adresse e-mail valides sont nécessaires.'
+    if (current === 3 && !form.appointmentDate) return 'Choisissez la date de votre rendez-vous.'
+    if (current === 4 && !form.accept) return 'Vous devez accepter les conditions.'
     return ''
   }
   function next() { const m=validate(step); if(m){setError(m);return}; setError(''); setStep((v)=>Math.min(v+1, STEP_LABELS.length-1)) }
   async function submit() {
-    const m=validate(3); if(m){setError(m);return}
+    for (const index of [0, 1, 2, 3, 4]) { const m = validate(index); if (m) { setError(m); setStep(index); return } }
     setError(''); setBusy(true)
     try {
       const response = await fetch('/api/registrations', {
         method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ orgName: form.org, name: form.name, email: form.email, phone: form.phone, sector: form.sector, city: form.city, workspaceProfile: form.workspaceProfile, appointmentDate: form.appointmentDate, appointmentSlot: form.appointmentSlot }),
+        body: JSON.stringify({ orgName: form.org, name: form.name, email: form.email, phone: form.phone, sector: form.sector, city: form.city, workspaceProfile: form.workspaceProfile, appointmentDate: form.appointmentDate, appointmentSlot: form.appointmentSlot, assessment: assessmentPayload(questions, answers) }),
       })
       const body = await response.json().catch(() => ({})) as { error?: string }
       if (!response.ok) throw new Error(body.error || 'La demande n’a pas pu être envoyée.')
@@ -141,8 +179,17 @@ function InscriptionPage() {
         </div>
 
         <div>
-          <div className="mk-q-label"><strong>Dans quel secteur travaillez-vous ?</strong><span>Le reste du formulaire s’adapte à votre choix.</span></div>
-          <div className="mk-choices sx-sector-choices" role="group" aria-label="Secteur">
+          <div className="mk-q-label"><strong>{selectedSector && !pickingSector ? 'Votre secteur' : 'Dans quel secteur travaillez-vous ?'}</strong><span>{selectedSector && !pickingSector ? 'Les questions qui suivent sont propres à ce secteur.' : 'Le reste du formulaire s’adapte à votre choix.'}</span></div>
+          {selectedSector && !pickingSector ? (() => {
+            const Icon = selectedSector.icon
+            return (
+              <div className="sx-sector-current">
+                <span className="ic"><Icon /></span>
+                <strong>{selectedSector.label.fr}</strong>
+                <button type="button" className="sx-sector-change" onClick={() => setPickingSector(true)}>Changer de secteur</button>
+              </div>
+            )
+          })() : <div className="mk-choices sx-sector-choices" role="group" aria-label="Secteur">
             {SECTORS_CONFIG.map((sector) => {
               const Icon = sector.icon
               return (
@@ -152,7 +199,7 @@ function InscriptionPage() {
                 </button>
               )
             })}
-          </div>
+          </div>}
         </div>
 
         {selectedSector ? <div>
@@ -177,6 +224,29 @@ function InscriptionPage() {
       </> : null}
 
       {step === 1 ? <>
+        <div className="mk-q-label"><strong>{experience ? SECTOR_UI.assessment.title.fr : ''}</strong><span>{experience?.assessment.intro.fr}</span></div>
+        {questions.map((question) => (
+          <div key={question.id} className="sa-question">
+            <div className="mk-q-label">
+              <strong>{question.label.fr}{question.required ? <span className="sa-req" aria-hidden="true"> *</span> : null}</strong>
+              {question.help ? <span>{question.help.fr}</span> : null}
+            </div>
+            <div className="mk-chips" role="group" aria-label={question.label.fr}>
+              {question.options.map((option) => {
+                const value = answers[question.id]
+                const on = Array.isArray(value) ? value.includes(option.value) : value === option.value
+                return (
+                  <button key={option.value} type="button" className="mk-chip-btn" aria-pressed={on} onClick={() => answer(question, option.value)}>
+                    {option.label.fr}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </> : null}
+
+      {step === 2 ? <>
         <div className="mk-row-2">
           <Field label="Votre nom" required><Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Amina Bennani" autoComplete="name" /></Field>
           <Field label="Votre fonction"><Input value={form.role} onChange={(e) => set('role', e.target.value)} placeholder="Directrice" autoComplete="organization-title" /></Field>
@@ -186,7 +256,7 @@ function InscriptionPage() {
         <Note>STARTER reste le diagnostic de lancement. CONNECT, PLUS et PRIORITÉ sont proposés séparément dans votre compte, selon les conditions de la fiche ALLNEEDS ACCÈS.</Note>
       </> : null}
 
-      {step === 2 ? <>
+      {step === 3 ? <>
         <Note>Choisissez le créneau souhaité. L’équipe ALLNEEDS pourra le confirmer après examen de votre demande.</Note>
         <Field label="Date du rendez-vous" required><Input type="date" min={today} value={form.appointmentDate} onChange={(e) => set('appointmentDate', e.target.value)} /></Field>
         <div>
@@ -211,7 +281,7 @@ function InscriptionPage() {
         </div>
       </> : null}
 
-      {step === 3 ? <>
+      {step === 4 ? <>
         <div className="mk-recap">
           <div className="mk-recap-head">Récapitulatif</div>
           <dl>
@@ -220,8 +290,9 @@ function InscriptionPage() {
               ['Établissement', form.org, 0],
               ['Secteur', selectedSector?.label.fr, 0],
               ['Type d’établissement', selectedSector?.establishmentTypes.find((x) => x.value === form.workspaceProfile)?.title.fr, 0],
-              ['Contact', form.name, 1],
-              ['Rendez-vous', `${form.appointmentDate} · ${form.appointmentSlot} · ${FORMATS.find((x) => x.value === form.appointmentFormat)?.label}`, 2],
+              [SECTOR_UI.assessment.recap.fr, assessmentPayload(questions, answers).map((item) => item.labels.join(', ')).join(' · '), 1],
+              ['Contact', form.name, 2],
+              ['Rendez-vous', `${form.appointmentDate} · ${form.appointmentSlot} · ${FORMATS.find((x) => x.value === form.appointmentFormat)?.label}`, 3],
               ['ALLNEEDS ACCÈS', 'À choisir après création du compte', null],
             ].map(([label, value, target]) => (
               <div key={label as string}>

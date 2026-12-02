@@ -15,6 +15,9 @@ import {
 import { cn } from '@/lib/utils'
 import { FaqList } from '@/components/marketing'
 import { SECTORS_CONFIG } from '@/lib/sectors'
+import { useSelectedSector } from '@/lib/sector-filter'
+import { getExperience } from '@/sectors'
+import { SectorHome } from '@/components/SectorHome'
 
 /* ------------------------------------------------------------------ */
 /* Contenu                                                            */
@@ -359,7 +362,14 @@ function MiniQuestionnaire() {
 /* Page                                                               */
 /* ------------------------------------------------------------------ */
 
+/** Accueil : personnalisé si un secteur est choisi, général pour « Voir tous les secteurs ». */
 export function HomeLanding() {
+  const selected = getExperience(useSelectedSector())
+  if (selected) return <SectorHome key={selected.sector.slug} sector={selected.sector} experience={selected.experience} />
+  return <GeneralHome />
+}
+
+function GeneralHome() {
   return (
     <div className="mk">
       {/* Hero */}

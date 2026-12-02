@@ -13,7 +13,8 @@ import {
 } from 'lucide-react'
 import { LAUNCH_OFFER } from '@/data/catalog'
 import { cn } from '@/lib/utils'
-import { clearSelectedSector, useSelectedSector } from '@/lib/sector-filter'
+import { useSelectedSector } from '@/lib/sector-filter'
+import { SectorSwitcher, SignupLink, signupSearch } from '@/components/SectorExperience'
 import { SECTORS_CONFIG, type SectorSlug } from '@/lib/sectors'
 import { Badge, Card } from '@/components/ui'
 import type { FeatureRow, MissionCode, Sector } from '@/types'
@@ -29,9 +30,9 @@ export function LaunchBanner() {
       <div className="mk-wrap">
         <strong>Premier échange offert</strong>
         <span>2h15 pour clarifier vos priorités, sans engagement</span>
-        <Link to="/inscription">
+        <SignupLink>
           Choisir un créneau <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+        </SignupLink>
       </div>
     </div>
   )
@@ -78,14 +79,15 @@ export function PublicHeader() {
         </nav>
 
         <div className="mk-header-actions">
+          <SectorSwitcher />
           <LanguageSwitch />
           <Link to={(accountPath ?? '/connexion') as any} className="mk-signin">
             {accountPath ? 'Mon espace' : 'Se connecter'}
           </Link>
-          <Link to="/inscription" className="mk-btn mk-btn-dark mk-btn-sm">
+          <SignupLink className="mk-btn mk-btn-dark mk-btn-sm">
             Faire le point gratuitement
             <ArrowRight />
-          </Link>
+          </SignupLink>
         </div>
 
         <LanguageSwitch className="mk-lang-mobile" />
@@ -114,10 +116,11 @@ export function PublicHeader() {
                 {link.label}
               </PublicNavigationLink>
             ))}
+            <SectorSwitcher className="is-light sw-mobile" onPicked={() => setOpen(false)} />
             <div className="mk-mobile-actions">
-              <Link to="/inscription" onClick={() => setOpen(false)} className="mk-btn mk-btn-dark">
+              <SignupLink onClick={() => setOpen(false)} className="mk-btn mk-btn-dark">
                 Faire le point gratuitement <ArrowRight />
-              </Link>
+              </SignupLink>
               <Link to={(accountPath ?? '/connexion') as any} onClick={() => setOpen(false)} className="mk-btn mk-btn-line">
                 {accountPath ? 'Mon espace' : 'Se connecter'}
               </Link>
@@ -460,6 +463,9 @@ export function CtaBand({
   /** Show the launch-offer fine print under the description. */
   showOffer?: boolean
 }) {
+  const selectedSector = useSelectedSector()
+  // Toute inscription garde le secteur choisi par le visiteur.
+  const primarySearch = primary.search ?? (primary.to === '/inscription' ? signupSearch(selectedSector) : undefined)
   return (
     <section className="mk mk-wrap" style={{ padding: '56px 24px' }}>
       <div className="mk-cta">
@@ -476,7 +482,7 @@ export function CtaBand({
           ) : null}
         </div>
         <div className="mk-cta-actions">
-          <Link to={primary.to} search={primary.search as never} className="mk-btn mk-btn-cyan">
+          <Link to={primary.to} search={primarySearch as never} className="mk-btn mk-btn-cyan">
             {primary.label}
             <ArrowRight />
           </Link>
@@ -506,7 +512,6 @@ export function HighlightGrid({ items }: { items: { title: string; detail: strin
 
 function PublicNavigationLink({to,sector,children,className,onClick,activeProps}:{to:string;sector:SectorSlug|null;children:ReactNode;className?:string;onClick?:()=>void;activeProps?:{className:string}}){
  const handleClick=()=>{
-  if(to==='/') clearSelectedSector()
   onClick?.()
  }
  const props={children,className,onClick:handleClick,activeProps}

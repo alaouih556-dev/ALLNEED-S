@@ -1,5 +1,6 @@
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { LaunchBanner, PublicFooter, PublicHeader } from '@/components/marketing'
+import { SectorAccountSync, SectorGate } from '@/components/SectorExperience'
 
 export const Route = createFileRoute('/_public')({
   component: PublicLayout,
@@ -14,6 +15,8 @@ function PublicLayout() {
         <Outlet />
       </main>
       <PublicFooter />
+      <SectorGate />
+      <SectorAccountSync />
     </>
   )
 }

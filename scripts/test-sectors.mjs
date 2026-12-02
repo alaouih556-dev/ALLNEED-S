@@ -5,6 +5,7 @@ import { SECTOR_CATALOG } from '../backend/sectors.mjs'
 import { SECTORS_CONFIG, SECTOR_SLUGS, getSector, isDiagnosticPending } from '../src/lib/sectors.ts'
 import { SECTOR_PAGES, SECTOR_PAGE_TRANSLATIONS } from '../src/data/sector-pages.ts'
 import { UNIVERS_COMPANIES } from '../src/data/univers.ts'
+import { EXPERIENCES, assessmentFor, sectorExperiencePairs } from '../src/sectors/index.ts'
 
 const { phrases } = JSON.parse(readFileSync(new URL('../src/i18n/en.json', import.meta.url), 'utf8'))
 
@@ -44,4 +45,29 @@ for (const company of UNIVERS_COMPANIES) {
   assert.ok(existsSync(new URL(`../public${company.logo}`, import.meta.url)), `logo manquant : ${company.logo}`)
 }
 
-console.log('OK secteurs: 7 secteurs · API alignée · pages · traductions · univers')
+/* Expérience par secteur : contenu propre à chaque secteur, questions spécifiques, traductions */
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const questionSets = []
+for (const sector of SECTORS_CONFIG) {
+  const experience = EXPERIENCES[sector.slug]
+  assert.ok(experience, `expérience manquante : ${sector.slug}`)
+  assert.equal(experience.slug, sector.slug)
+  assert.ok(experience.challenges.items.length >= 3 && experience.services.items.length >= 3 && experience.benefits.items.length >= 3 && experience.examples.length >= 2, `contenu incomplet : ${sector.slug}`)
+  assert.equal(experience.axes.length, 5, sector.slug)
+  const questions = assessmentFor(sector.key)
+  assert.ok(questions.length >= 4, `questions insuffisantes : ${sector.slug}`)
+  assert.ok(questions.filter((q) => q.required).length >= 3, `questions obligatoires : ${sector.slug}`)
+  assert.equal(new Set(questions.map((q) => q.id)).size, questions.length, `identifiants en double : ${sector.slug}`)
+  for (const question of questions) {
+    assert.ok(ID.test(question.id), `${sector.slug}.${question.id}`)
+    assert.ok(question.options.length >= 2 && question.options.length <= 10, `${sector.slug}.${question.id} options`)
+    assert.equal(new Set(question.options.map((o) => o.value)).size, question.options.length, `${sector.slug}.${question.id} options en double`)
+    assert.ok(question.options.every((o) => ID.test(o.value)), `${sector.slug}.${question.id} valeurs`)
+  }
+  questionSets.push(questions.map((q) => q.label.fr).join('|'))
+}
+assert.equal(new Set(questionSets).size, SECTORS_CONFIG.length, 'chaque secteur doit avoir ses propres questions')
+assert.equal(new Set(Object.values(EXPERIENCES).map((e) => e.hero.title.fr)).size, SECTORS_CONFIG.length, 'chaque secteur doit avoir son propre message principal')
+for (const [fr, en] of sectorExperiencePairs()) assert.equal(phrases[fr], en, `traduction manquante ou différente : ${fr}`)
+
+console.log('OK secteurs: 7 secteurs · API alignée · pages · traductions · univers · expérience par secteur')

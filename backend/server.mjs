@@ -602,6 +602,32 @@ const audit = (event, detail) => {
 }
 const safeUser = ({ passwordHash: _passwordHash, ...user }) => user
 
+/**
+ * Réponses au questionnaire « Faire le point gratuitement » du secteur choisi. Les questions vivent dans
+ * `src/sectors/<secteur>.ts` ; l'API vérifie la forme, la taille et les identifiants, et conserve le libellé affiché.
+ * Renvoie null si la forme est invalide, [] si aucune réponse n'est fournie.
+ */
+const ASSESSMENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+function cleanAssessment(value) {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || value.length > 15) return null
+  const seen = new Set()
+  const out = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || !ASSESSMENT_ID.test(String(item.id || '')) || seen.has(item.id)) return null
+    if (!['single', 'multi'].includes(item.kind)) return null
+    const values = Array.isArray(item.values) ? item.values : []
+    const labels = Array.isArray(item.labels) ? item.labels : []
+    if (!values.length || values.length > 10 || labels.length !== values.length || (item.kind === 'single' && values.length !== 1)) return null
+    if (!values.every((v) => ASSESSMENT_ID.test(String(v))) || !labels.every((l) => typeof l === 'string' && l.trim() && l.length <= 160)) return null
+    const question = typeof item.question === 'string' ? item.question.trim() : ''
+    if (!question || question.length > 240) return null
+    seen.add(item.id)
+    out.push({ id: item.id, kind: item.kind, question, values: values.map(String), labels: labels.map((l) => l.trim()) })
+  }
+  return out
+}
+
 async function readBody(req) {
   let size = 0
   const chunks = []
@@ -1268,11 +1294,13 @@ async function routeRequest(req, res) {
       const resolvedSector = resolveSector(allowedText(body.sector, 60, 'secteur'))
       if (!resolvedSector) return json(res, 400, { error: 'secteur invalide' }, cors)
       const { key: sector, slug: sectorSlug } = resolvedSector
+      const assessment = cleanAssessment(body.assessment)
+      if (assessment === null) return json(res, 400, { error: 'réponses au questionnaire invalides' }, cors)
       const appointmentDate = String(body.appointmentDate || '').slice(0,40)
       const appointmentSlot = String(body.appointmentSlot || '').slice(0,80)
       if (!appointmentDate || !appointmentSlot) return json(res, 400, { error: 'créneau (date et heure) requis' }, cors)
       const now = new Date().toISOString()
-      const record = { id: `reg-${randomBytes(10).toString('hex')}`, orgName: allowedText(body.orgName, 180, 'établissement'), name: allowedText(body.name, 160, 'contact'), email, phone: String(body.phone || '').slice(0,60), sector, sectorSlug, city: String(body.city || '').slice(0,120), workspaceProfile: String(body.workspaceProfile || '').slice(0,120), appointmentDate, appointmentSlot, appointmentStatus: 'demande', status: 'demande_recue', conciergeId: null, events: [{ id: `evt-${randomBytes(8).toString('hex')}`, type: 'inscription_recue', at: now, byUserId: null, note: '' }], createdAt: now, approvedAt: null, assignedAt: null, activatedAt: null, orgId: null, userId: null, ackEmailAt: null, ackEmailStatus: null }
+      const record = { id: `reg-${randomBytes(10).toString('hex')}`, orgName: allowedText(body.orgName, 180, 'établissement'), name: allowedText(body.name, 160, 'contact'), email, phone: String(body.phone || '').slice(0,60), sector, sectorSlug, city: String(body.city || '').slice(0,120), workspaceProfile: String(body.workspaceProfile || '').slice(0,120), appointmentDate, appointmentSlot, assessment, appointmentStatus: 'demande', status: 'demande_recue', conciergeId: null, events: [{ id: `evt-${randomBytes(8).toString('hex')}`, type: 'inscription_recue', at: now, byUserId: null, note: '' }], createdAt: now, approvedAt: null, assignedAt: null, activatedAt: null, orgId: null, userId: null, ackEmailAt: null, ackEmailStatus: null }
       db.registrations.push(record)
       audit('registration.create', { id: record.id, email: record.email })
       notifyAdmins({ type: 'inscription_nouvelle', title: 'Nouvelle inscription à traiter', message: `${record.orgName} · ${record.name} · ${sectorLabel(record.sector)} · créneau ${appointmentDate} ${appointmentSlot}.`, meta: { registrationId: record.id } })
@@ -1318,6 +1346,19 @@ async function routeRequest(req, res) {
       const org = db.orgs.find((item) => item.slug === slug)
       if (!org) return json(res, 404, { error: 'entreprise introuvable' }, cors)
       return json(res, 200, { id: org.id, name: org.name, sector: org.sector, slug: org.slug, active: org.active !== false }, cors)
+    }
+
+    // Secteur choisi sur le site public, mémorisé sur le compte connecté (null = « Tous les secteurs »).
+    if (req.method === 'POST' && url.pathname === '/api/me/public-sector') {
+      if (!requireSameOrigin(req, res)) return
+      const user = sessionUser(req)
+      if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
+      const body = await readBody(req)
+      const resolved = body.sector === null || body.sector === undefined || body.sector === '' ? null : resolveSector(String(body.sector))
+      if (body.sector && !resolved) return json(res, 400, { error: 'secteur invalide' }, cors)
+      user.publicSector = resolved?.slug ?? null
+      saveDb(db)
+      return json(res, 200, { publicSector: user.publicSector }, cors)
     }
 
     if (req.method === 'GET' && url.pathname === '/api/me') {
