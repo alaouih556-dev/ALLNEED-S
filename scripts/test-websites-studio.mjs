@@ -29,6 +29,9 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const runs = new Map()
 let runCalls = 0
 let geminiCalls = 0
+/** Réponses imposées au faux Gemini, consommées dans l'ordre (statut HTTP, délai, corps). */
+const geminiPlan = []
+const geminiModels = []
 let imageCalls = 0
 /** Réponse factice conforme au schéma JSON demandé. */
 const sample = (schema, key = '') => {
@@ -45,6 +48,10 @@ const fake = createServer(async (req, res) => {
     if (req.headers['x-goog-api-key'] !== 'fake-gemini-key') return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } })
     const body = await readJson(req)
     geminiCalls++
+    geminiModels.push(decodeURIComponent(req.url.split('/models/')[1].split(':')[0]))
+    const step = geminiPlan.shift()
+    if (step?.delay) await new Promise((done) => setTimeout(done, step.delay))
+    if (step?.status) return send(step.status, step.body || { error: { status: step.reason || 'ERROR', message: step.message || 'scripted failure' } })
     if (JSON.stringify(body).includes('QUOTA-TEST')) return send(429, { error: { status: 'RESOURCE_EXHAUSTED' } })
     return send(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(sample(body.generationConfig.responseJsonSchema)) }] }, finishReason: 'STOP' }] })
   }
@@ -66,13 +73,26 @@ const fake = createServer(async (req, res) => {
 })
 await new Promise((resolve) => fake.listen(FAKE, '127.0.0.1', resolve))
 
-const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}`, GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-test-model', GEMINI_API_BASE: `http://127.0.0.1:${FAKE}` }
+const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}`, GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-test-model', GEMINI_FALLBACK_MODELS: 'gemini-test-fallback', GEMINI_RPM: '60', GEMINI_TIMEOUT_MS: '5000', GEMINI_API_BASE: `http://127.0.0.1:${FAKE}` }
 for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'NODE_ENV', 'VERCEL', 'EMAIL_HOST', 'ALLNEEDS_ADMIN_PASSWORD', 'ALLNEEDS_SALES_PASSWORD']) delete env[key]
 const backend = spawn(process.execPath, ['backend/server.mjs'], { env, stdio: 'ignore' })
 for (let i = 0; i < 80; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break } catch {} await new Promise((done) => setTimeout(done, 100)) }
 
 let passed = 0, failed = 0
 const check = (label, ok) => { if (ok) passed++; else { failed++; console.log(`FAIL ${label}`) } }
+/** Attend la fin réelle d'une tâche de génération (interrogation, comme le navigateur). */
+async function waitJob(who, job, timeoutMs = 60_000) {
+  const end = Date.now() + timeoutMs
+  let current = job
+  while (current?.status === 'running' && Date.now() < end) { await new Promise((done) => setTimeout(done, 150)); current = (await call(who, 'GET', `/api/studio/jobs/${job.id}`)).data }
+  return current
+}
+async function siteFrom(who, path, body) {
+  const started = await call(who, 'POST', path, body)
+  const job = await waitJob(who, started.data.job)
+  const site = job?.websiteId && job.status === 'completed' ? await call(who, 'GET', `/api/studio/sites/${job.websiteId}`) : { status: 0, data: {} }
+  return { started, job, site, status: site.status, data: site.data }
+}
 const cookies = {}
 async function call(who, method, path, body, raw) {
   const headers = { origin, cookie: cookies[who] || '' }
@@ -292,8 +312,12 @@ try {
   check('photo: retouching an upload needs remote storage', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/photos`, { submissionKey: 'p2', mode: 'luxury', sourceAssetId: product.data.id })).data.error?.includes('Supabase'))
 
   /* Mini-site */
-  const site = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })
-  check('site: created with version 1', site.status === 201 && site.data.currentVersion === 1)
+  const siteRun = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })
+  const site = siteRun.site
+  check('site job: answered immediately with 202 and a running job', siteRun.started.status === 202 && siteRun.started.data.job.status === 'running' && siteRun.started.data.job.stage)
+  check('site job: real stages recorded up to the preview', siteRun.job.status === 'completed' && ['queued', 'content', 'images', 'render', 'done'].every((stage) => siteRun.job.stages.some((item) => item.stage === stage)) && siteRun.job.progress === 100)
+  check('site: created with version 1', site.status === 200 && site.data.currentVersion === 1)
+  check('site job: same submission returns the same job', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })).data.job.id === siteRun.job.id)
   const preview = await call('ownerA', 'GET', site.data.previewUrl)
   const policy = (await fetch(base + site.data.previewUrl, { headers: { cookie: cookies.ownerA } })).headers.get('content-security-policy') || ''
   check('site: real HTML document with anchor navigation', preview.status === 200 && /<section id="services"/.test(preview.text) && /href="#services"/.test(preview.text) && /@media\(max-width:820px\)/.test(preview.text))
@@ -308,17 +332,59 @@ try {
     check('site: tampered signature refused', (await fetch(`${base}${media[1]}?exp=${media[2]}&sig=x${media[3].slice(1)}`)).status === 403)
   }
   check('site: other org cannot preview', (await call('ownerB', 'GET', site.data.previewUrl)).status === 404)
-  const design = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r1', mode: 'design' })
+  const design = await siteFrom('ownerA', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r1', mode: 'design' })
   check('site: new design keeps content, changes layout', design.data.currentVersion === 2 && design.data.layout !== site.data.layout && design.data.content.hero.headline === site.data.content.hero.headline)
   const imagesBefore = imageCalls
-  const newImages = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r2', mode: 'images' })
+  const newImages = await siteFrom('ownerA', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r2', mode: 'images' })
   check('site: new images version', newImages.data.currentVersion === 3 && imageCalls === imagesBefore + 2)
-  const everything = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })
+  const everything = await siteFrom('ownerA', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })
   check('site: full regeneration keeps history', everything.data.currentVersion === 4 && everything.data.versions.length === 4)
-  check('site: regeneration deduplicated', (await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })).data.currentVersion === 4)
+  check('site: regeneration deduplicated', (await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/regenerate`, { submissionKey: 'r3', mode: 'all' })).data.job.id === everything.job.id && (await call('ownerA', 'GET', `/api/studio/sites/${site.data.id}`)).data.currentVersion === 4)
+
+  /* Gemini : erreurs, nouvelles tentatives, repli, doublons, Magnific évité */
+  const imagesBeforeSkip = imageCalls
+  const skipped = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-skip', generateImages: true })
+  check('site: client logo + photos → Magnific not called', skipped.job.status === 'completed' && skipped.job.output?.imagesSkipped === true && imageCalls === imagesBeforeSkip)
+  geminiPlan.push({ status: 503, reason: 'UNAVAILABLE', message: 'This model is currently experiencing high demand.' })
+  geminiModels.length = 0
+  const retried = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-503' })
+  check('gemini 503: retried with backoff then succeeded on the configured model', retried.job.status === 'completed' && geminiModels.join(',') === 'gemini-test-model,gemini-test-model')
+  geminiPlan.push({ status: 404, reason: 'NOT_FOUND', message: 'model not found' })
+  geminiModels.length = 0
+  const fellBack = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-404' })
+  check('gemini 404: no retry, falls back to the free fallback model', fellBack.job.status === 'completed' && geminiModels.join(',') === 'gemini-test-model,gemini-test-fallback' && fellBack.job.model === 'gemini-test-fallback' && fellBack.job.fallbackFrom === 'gemini-test-model')
+  geminiPlan.push({ delay: 5600 })
+  geminiModels.length = 0
+  const slow = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-slow' })
+  check('gemini timeout: aborted at GEMINI_TIMEOUT_MS, fallback model answers', slow.job.status === 'completed' && geminiModels.join(',') === 'gemini-test-model,gemini-test-fallback')
+  for (const [status, reason, code] of [[401, 'UNAUTHENTICATED', 'PROVIDER_AUTH'], [403, 'PERMISSION_DENIED', 'PROVIDER_FORBIDDEN']]) {
+    geminiPlan.push({ status, reason, message: 'denied AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345' })
+    geminiModels.length = 0
+    const denied = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: `w-${status}` })
+    check(`gemini ${status}: failed as ${code}, no retry, no fallback, no generated site`, denied.job.status === 'failed' && denied.job.errorCode === code && geminiModels.length === 1 && !denied.job.output)
+  }
+  geminiPlan.push({ status: 400, reason: 'INVALID_ARGUMENT', message: 'bad schema' }, { status: 400, reason: 'INVALID_ARGUMENT', message: 'bad schema' })
+  const bad = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-400' })
+  check('gemini 400: reported as PROVIDER_REJECTED', bad.job.status === 'failed' && bad.job.errorCode === 'PROVIDER_REJECTED')
+  geminiPlan.push(...[0, 1, 2, 3, 4, 5].map(() => ({ status: 500, reason: 'INTERNAL', message: 'internal' })))
+  geminiModels.length = 0
+  const down = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-500' }, )
+  check('gemini 500: limited retries (3 per model) then a clear failure', down.job.status === 'failed' && down.job.errorCode === 'PROVIDER_ERROR' && geminiModels.length === 6)
+  const adminView = (await call('admin', 'GET', `/api/studio/jobs/${down.job.id}`)).data
+  check('admin sees provider diagnostics (status, model, duration), never the key', adminView.diagnostics?.attempts?.length === 6 && adminView.diagnostics.attempts.every((a) => a.status === 500 && a.model && typeof a.ms === 'number') && !JSON.stringify(adminView).includes('fake-gemini-key'))
+  const deniedJob = (await call('admin', 'GET', '/api/studio/admin/activity')).data.recent.find((item) => item.errorCode === 'PROVIDER_AUTH')
+  check('provider message logged with the key masked', Boolean(deniedJob) && !JSON.stringify(deniedJob).includes('AIzaSyFAKE') && JSON.stringify(deniedJob).includes('clé masquée'))
+  check('client does not receive raw diagnostics', !('diagnostics' in (await call('ownerA', 'GET', `/api/studio/jobs/${down.job.id}`)).data))
+  geminiPlan.push({ delay: 1500 })
+  const first = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-dup1' })
+  const second = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-dup2' })
+  check('duplicate generation while one runs returns the running job', first.data.job.id === second.data.job.id)
+  check('running job listed for resume after navigation', (await call('ownerA', 'GET', `/api/studio/profiles/${pid}/jobs`)).data.some((item) => item.id === first.data.job.id && item.status === 'running'))
+  check('duplicate job finishes once', (await waitJob('ownerA', first.data.job)).status === 'completed')
   check('site: earlier version still viewable', (await call('ownerA', 'GET', `${site.data.previewUrl}?v=1`)).status === 200)
   check('site: download as HTML file', /attachment/.test((await fetch(`${base}${site.data.downloadUrl}`, { headers: { cookie: cookies.ownerA } })).headers.get('content-disposition') || ''))
   const copy = await call('ownerA', 'POST', `/api/studio/sites/${site.data.id}/duplicate`, {})
+  void design; void newImages
   check('site: duplicated', copy.status === 201 && copy.data.duplicatedFrom === site.data.id && copy.data.currentVersion === 1)
 
   /* Newsletter */
@@ -342,7 +408,7 @@ try {
 
   /* Site professionnel avec mini-site joint */
   const foreignSiteProfile = await call('ownerB', 'POST', '/api/studio/profiles', { companyName: 'Org B' })
-  const foreignSite = await call('ownerB', 'POST', `/api/studio/profiles/${foreignSiteProfile.data.id}/sites`, { submissionKey: 'wb' })
+  const foreignSite = await siteFrom('ownerB', `/api/studio/profiles/${foreignSiteProfile.data.id}/sites`, { submissionKey: 'wb' })
   check('pro site: foreign mini-site refused', (await call('ownerA', 'POST', '/api/websites', { orgId: 'a', submissionKey: 'pw0', brief, studioWebsiteId: foreignSite.data.id })).status === 400)
   const proRequest = await call('ownerA', 'POST', '/api/websites', { orgId: 'a', submissionKey: 'pw1', brief, studioWebsiteId: site.data.id })
   check('pro site: request saved with AI reference', proRequest.status === 201 && (await call('ownerA', 'GET', `/api/websites/${proRequest.data.id}`)).data.studioWebsite?.id === site.data.id)

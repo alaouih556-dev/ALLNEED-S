@@ -2605,3 +2605,21 @@ a.cl-space:hover{border-color:color-mix(in srgb,var(--an-accent) 35%,white);tran
 .an-shell .an-main.an-main .an-kpi .font-display.font-extrabold{font-weight:300!important;letter-spacing:-.045em;font-size:2.25rem}
 .an-shell .an-main.an-main .an-panel-header.an-panel-header :is(span,small,li,label):not(button *,a *,.an-badge,.cg-link){color:var(--an-muted)!important}
 .an-shell[data-mode="dark"]{--v60-deep:color-mix(in srgb,var(--an-accent) 82%,#fff 0%)}
+
+/* V80 Studio IA : suivi réel d'une génération de site en arrière-plan */
+.st-job{margin-top:4px;padding:14px 16px;border-radius:16px;border:1px solid var(--an-line,#e4e9f2);background:var(--glass,rgba(255,255,255,.7))}
+.st-job-head{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--an-text,#0f1b33)}
+.st-job-head svg{color:var(--an-accent,#6366f1)}
+.st-job.is-failed .st-job-head svg{color:#dc2626}
+.st-job.is-done .st-job-head svg{color:#059669}
+.st-job-time{margin-left:auto;font-size:.75rem;color:var(--an-muted,#64748b);font-variant-numeric:tabular-nums}
+.st-job-bar{margin-top:10px;height:6px;border-radius:999px;background:color-mix(in srgb,var(--an-accent,#6366f1) 14%,transparent);overflow:hidden}
+.st-job-bar>i{display:block;height:100%;border-radius:999px;background:var(--an-accent,#6366f1);transition:width .6s ease}
+.st-job.is-failed .st-job-bar>i{background:#dc2626}
+.st-job.is-done .st-job-bar>i{background:#059669}
+.st-job-steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;list-style:none;padding:0}
+.st-job-steps li{padding:3px 10px;border-radius:999px;font-size:.72rem;color:var(--an-muted,#64748b);border:1px solid var(--an-line,#e4e9f2)}
+.st-job-steps li.is-reached{color:var(--an-text,#0f1b33);border-color:color-mix(in srgb,var(--an-accent,#6366f1) 40%,transparent)}
+.st-job-steps li.is-current{background:var(--an-accent,#6366f1);color:#fff;border-color:transparent}
+.st-job-detail{margin-top:8px;font-size:.78rem;color:var(--an-text-2,#334155)}
+.st-job-note{margin-top:4px;font-size:.72rem;color:var(--an-muted,#64748b)}

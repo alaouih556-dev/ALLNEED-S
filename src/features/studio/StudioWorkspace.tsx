@@ -170,7 +170,7 @@ function ProviderPill({ name, state, enabled }: { name: string; state: { configu
 }
 
 function AdminControls({ config, onChange }: { config: StudioConfig; onChange: (config: StudioConfig) => void }) {
-  const [activity, setActivity] = useState<{ last7Days: Record<string, number>; recent: Array<{ id: string; type: string; provider: string; status: string; error: string | null; user: string | null; company: string; createdAt: string }> } | null>(null)
+  const [activity, setActivity] = useState<{ last7Days: Record<string, number>; recent: Array<{ id: string; type: string; provider: string; status: string; error: string | null; errorCode: string | null; model: string | null; diagnostics: { configuredModel: string; totalMs: number; attempts: Array<{ model: string; status: number | null; code: string; ms: number | null; message?: string }> } | null; user: string | null; company: string; createdAt: string }> } | null>(null)
   const [error, setError] = useState('')
   useEffect(() => { api<NonNullable<typeof activity>>('/api/studio/admin/activity').then(setActivity).catch((cause) => setError(errorMessage(cause))) }, [])
   const toggle = async (key: 'enabled' | 'geminiEnabled' | 'magnificEnabled', value: boolean) => {
@@ -197,7 +197,7 @@ function AdminControls({ config, onChange }: { config: StudioConfig; onChange: (
         ) : null}
         {activity?.recent.length ? (
           <ul className="st-activity">
-            {activity.recent.slice(0, 12).map((item) => <li key={item.id}><span className={cn('st-dot', item.status === 'failed' ? 'is-bad' : item.status === 'running' ? 'is-run' : 'is-ok')} /><b>{item.type}</b><span>{item.company}</span><span>{item.user}</span><span>{item.provider}</span><small>{new Date(item.createdAt).toLocaleString('fr-FR')}</small>{item.error ? <em>{item.error}</em> : null}</li>)}
+            {activity.recent.slice(0, 12).map((item) => <li key={item.id}><span className={cn('st-dot', item.status === 'failed' ? 'is-bad' : item.status === 'running' ? 'is-run' : 'is-ok')} /><b>{item.type}</b><span>{item.company}</span><span>{item.user}</span><span>{item.provider}</span><small>{new Date(item.createdAt).toLocaleString('fr-FR')}</small>{item.error ? <em>{item.error}</em> : null}{item.diagnostics ? <small className="st-diag" title={item.diagnostics.attempts.map((a) => `${a.model} · HTTP ${a.status ?? '—'} · ${a.code} · ${a.ms ?? '—'} ms${a.message ? ` · ${a.message}` : ''}`).join('\n')}>{item.model || item.diagnostics.configuredModel} · {item.diagnostics.attempts.map((a) => `${a.status ?? a.code}`).join(' → ')} · {(item.diagnostics.totalMs / 1000).toFixed(1)} s{item.errorCode ? ` · ${item.errorCode}` : ''}</small> : null}</li>)}
           </ul>
         ) : null}
       </div>

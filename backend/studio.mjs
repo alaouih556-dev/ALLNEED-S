@@ -95,6 +95,9 @@ const SITE_SCHEMA = S({
   design: S({ layout: { type: 'string', enum: SITE_LAYOUTS }, cards: { type: 'string', enum: ['soft', 'outline', 'solid'] }, heading: { type: 'string', enum: FONTS }, body: { type: 'string', enum: FONTS }, palette: S({ primary: hex, secondary: hex, accent: hex, background: hex, text: hex }) }),
   heroImagePrompt: str, aboutImagePrompt: str,
 })
+/* Génération de site en tâche de fond : étapes réelles et budget total des appels Gemini (nouvelles tentatives et repli compris). */
+const SITE_STAGES = { queued: [5, 'En file d’attente'], content: [15, 'Rédaction du contenu (Gemini)'], images: [65, 'Photos du site'], render: [85, 'Construction de l’aperçu'], done: [100, 'Aperçu prêt'] }
+const SITE_JOB_GEMINI_BUDGET_MS = 420_000
 const NEWSLETTER_SCHEMA = S({ subject: str, previewText: str, heading: str, intro: str, sections: items({ title: str, body: str }), ctaLabel: str, closing: str })
 
 const SYSTEM = (language) => [
@@ -110,6 +113,10 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
   const locks = new Set()
   const orgName = (id) => db.orgs.find((org) => org.id === id)?.name || null
   const nameOf = (id) => { const item = db.users.find((row) => row.id === id); return item ? item.name || item.email : null }
+  // Une génération de site ne survit pas à un redémarrage du serveur : on l'indique clairement au lieu de la laisser « en cours ».
+  for (const job of db.studioGenerations || []) {
+    if (job.job && job.status === 'running') Object.assign(job, { status: 'failed', error: 'génération interrompue par un redémarrage du serveur : relancez-la', errorCode: 'INTERRUPTED', completedAt: new Date().toISOString() })
+  }
   const settings = () => db.studioSettings.find((row) => row.id === 'studio-settings') || { id: 'studio-settings', enabled: true, geminiEnabled: true, magnificEnabled: true }
 
   /* ---------- Accès ---------- */
@@ -156,16 +163,24 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
   }
 
   /** Contexte transmis aux IA : l'activité de l'entreprise, jamais les coordonnées personnelles. */
+  /** Champs raccourcis : un prompt plus court répond plus vite et consomme moins du quota gratuit. */
+  const clip = (value, max) => { const clean = String(value || '').replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max)}…` : clean }
   function context(profile) {
     const brand = brandOf(profile)
     const d = profile.descriptions || {}
     return [
-      `Entreprise : ${profile.companyName}`, profile.sector && `Secteur : ${profile.sector}`, profile.description && `Activité : ${profile.description}`,
-      profile.services && `Services : ${profile.services}`, profile.products && `Produits : ${profile.products}`, profile.audience && `Public cible : ${profile.audience}`,
-      profile.objectives && `Objectifs : ${profile.objectives}`, (profile.city || profile.country) && `Localisation : ${[profile.city, profile.country].filter(Boolean).join(', ')}`,
-      profile.visualStyle && `Style visuel souhaité : ${profile.visualStyle}`, d.shortDescription && `Description validée : ${d.shortDescription}`, d.usp && `Proposition de valeur validée : ${d.usp}`,
-      d.slogan && `Slogan validé : ${d.slogan}`, brand?.tone && `Ton de marque : ${brand.tone}`, profile.instructions && `Consignes complémentaires : ${profile.instructions}`,
+      `Entreprise : ${clip(profile.companyName, 120)}`, profile.sector && `Secteur : ${clip(profile.sector, 120)}`, profile.description && `Activité : ${clip(profile.description, 700)}`,
+      profile.services && `Services : ${clip(profile.services, 600)}`, profile.products && `Produits : ${clip(profile.products, 600)}`, profile.audience && `Public cible : ${clip(profile.audience, 300)}`,
+      profile.objectives && `Objectifs : ${clip(profile.objectives, 300)}`, (profile.city || profile.country) && `Localisation : ${[profile.city, profile.country].filter(Boolean).join(', ')}`,
+      profile.visualStyle && `Style visuel souhaité : ${clip(profile.visualStyle, 200)}`, d.shortDescription && `Description validée : ${clip(d.shortDescription, 400)}`, d.usp && `Proposition de valeur validée : ${clip(d.usp, 300)}`,
+      d.slogan && `Slogan validé : ${clip(d.slogan, 120)}`, brand?.tone && `Ton de marque : ${clip(brand.tone, 200)}`, profile.instructions && `Consignes complémentaires : ${clip(profile.instructions, 500)}`,
     ].filter(Boolean).join('\n')
+  }
+  /** Appel Gemini rattaché à une génération : modèle réellement utilisé et diagnostic conservés. */
+  async function ai(generation, options) {
+    const result = await geminiJson({ label: generation?.type || 'studio', ...options })
+    if (generation) { generation.model = result.model; generation.diagnostics = result.diagnostics; generation.fallbackFrom = result.fallbackFrom }
+    return result
   }
 
   /* ---------- Fichiers ---------- */
@@ -255,9 +270,11 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     } catch (error) {
       generation.status = 'failed'
       generation.error = error.message
+      generation.errorCode = error.code || null
+      if (error.diagnostics) generation.diagnostics = error.diagnostics
       generation.completedAt = nowIso()
       saveDb(db)
-      audit('studio.generation.failed', { by: user.id, generation: generation.id, type: generation.type, provider: generation.provider, code: error.code || null })
+      audit('studio.generation.failed', { by: user.id, generation: generation.id, type: generation.type, provider: generation.provider, code: error.code || null, providerStatus: error.providerStatus ?? null, model: error.model || generation.model || null, durationMs: error.diagnostics?.totalMs ?? null })
       throw error
     }
     saveDb(db)
@@ -292,7 +309,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     requireProvider('gemini')
     const instructions = text(body.instructions, 1500, 'consignes')
     return guarded(user, `${profile.id}:descriptions`, () => runGeneration(newGeneration(id, profile, user, 'descriptions', 'gemini', { instructions }), user, async (generation) => {
-      const { value, model } = await geminiJson({ system: SYSTEM(profile.language), schema: DESCRIPTION_SCHEMA, maxOutputTokens: 6000, prompt: `Rédige les contenus de présentation de cette entreprise.\n${context(profile)}${instructions ? `\nConsignes : ${instructions}` : ''}\nChamps attendus : ${DESCRIPTION_FIELDS.map(([key, label]) => `${key} (${label})`).join(', ')}.` })
+      const { value, model } = await ai(generation, { system: SYSTEM(profile.language), schema: DESCRIPTION_SCHEMA, maxOutputTokens: 6000, prompt: `Rédige les contenus de présentation de cette entreprise.\n${context(profile)}${instructions ? `\nConsignes : ${instructions}` : ''}\nChamps attendus : ${DESCRIPTION_FIELDS.map(([key, label]) => `${key} (${label})`).join(', ')}.` })
       generation.model = model
       generation.output = Object.fromEntries(DESCRIPTION_FIELDS.map(([key, , max]) => [key, aiText(value[key], max)]))
     }))
@@ -305,7 +322,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     requireProvider('gemini')
     const instructions = text(body.instructions, 1500, 'consignes')
     return guarded(user, `${profile.id}:brand`, () => runGeneration(newGeneration(id, profile, user, 'brand', 'gemini', { instructions }), user, async (generation) => {
-      const { value, model } = await geminiJson({ system: SYSTEM(profile.language), schema: BRAND_SCHEMA, prompt: `Propose une identité de marque cohérente : palette (5 couleurs HEX lisibles, texte bien contrasté sur le fond), deux polices parmi la liste autorisée, hiérarchie typographique, justification et ton.\n${context(profile)}${instructions ? `\nConsignes : ${instructions}` : ''}` })
+      const { value, model } = await ai(generation, { system: SYSTEM(profile.language), schema: BRAND_SCHEMA, prompt: `Propose une identité de marque cohérente : palette (5 couleurs HEX lisibles, texte bien contrasté sur le fond), deux polices parmi la liste autorisée, hiérarchie typographique, justification et ton.\n${context(profile)}${instructions ? `\nConsignes : ${instructions}` : ''}` })
       const palette = value.palette || {}
       if (!['primary', 'secondary', 'accent', 'background', 'text'].every((key) => HEX.test(palette[key] || ''))) throw httpError(502, 'palette Gemini invalide : réessayez', 'INVALID_OUTPUT')
       generation.model = model
@@ -472,10 +489,11 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     const about = generated.about || previous.about || photos.find((assetId) => assetId !== hero) || null
     return { logo: profile.logoAssetId || null, hero, about, gallery: photos.filter((assetId) => assetId !== hero && assetId !== about).slice(0, 6) }
   }
-  async function siteContent(profile, website, instructions) {
+  async function siteContent(profile, website, instructions, job = null) {
     const sections = website.sections
-    const { value, model } = await geminiJson({
-      system: SYSTEM(profile.language), schema: SITE_SCHEMA, maxOutputTokens: 8000,
+    const { value, model, diagnostics, fallbackFrom } = await geminiJson({
+      label: 'site', budgetMs: SITE_JOB_GEMINI_BUDGET_MS, onProgress: job ? (event) => jobProgress(job, event) : undefined,
+      system: SYSTEM(profile.language), schema: SITE_SCHEMA, maxOutputTokens: 6000,
       prompt: `Crée le contenu structuré d’un site vitrine une page (style « ${website.style} »).\n${context(profile)}\nSections demandées : ${sections.join(', ')}.\nPas de témoignages : ils ne viennent que du client. FAQ : 4 à 6 questions utiles. Services/produits : uniquement ceux fournis, reformulés.\nPropose aussi un design (gabarit, cartes, polices autorisées, palette HEX lisible) cohérent avec la marque${website.instructions ? `\nConsignes : ${website.instructions}` : ''}${instructions ? `\n${instructions}` : ''}\nheroImagePrompt et aboutImagePrompt : descriptions en anglais de photos réalistes sans texte.`,
     })
     const card = [['title', 120], ['description', 600]]
@@ -493,6 +511,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     if (!content.hero.headline) throw httpError(502, 'contenu Gemini incomplet : réessayez', 'INVALID_OUTPUT')
     const design = value.design || {}
     const hints = { layout: pick(design.layout, SITE_LAYOUTS, 'split'), cards: pick(design.cards, ['soft', 'outline', 'solid'], 'soft'), heading: pick(design.heading, FONTS, null), body: pick(design.body, FONTS, null), palette: Object.fromEntries(Object.entries(design.palette || {}).filter(([, val]) => HEX.test(val || ''))) }
+    if (job) { job.model = model; job.diagnostics = diagnostics; job.fallbackFrom = fallbackFrom }
     return { content, hints, prompts: { hero: aiText(value.heroImagePrompt, 800), about: aiText(value.aboutImagePrompt, 800) }, model }
   }
   async function siteImages(profile, user, prompts, versionId) {
@@ -513,50 +532,175 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     website.updatedAt = nowIso()
     return version
   }
-  async function createSite(profile, user, body) {
+  /* ---------- Génération de site : tâche en arrière-plan avec suivi ----------
+     La requête HTTP répond tout de suite (202) ; la génération continue côté serveur même si l'utilisateur quitte la page.
+     Étapes réelles : file d'attente → contenu Gemini → photos (si demandées) → construction et vérification de l'aperçu. */
+  function setStage(job, stage, detail = '') {
+    job.stage = stage
+    job.progress = Math.max(job.progress || 0, SITE_STAGES[stage][0])
+    job.stageLabel = SITE_STAGES[stage][1]
+    job.detail = detail
+    job.stages = [...(job.stages || []), { stage, detail, at: nowIso() }].slice(-40)
+    job.updatedAt = nowIso()
+  }
+  function jobProgress(job, { model, attempt, phase, waitMs, fallback }) {
+    const seconds = Math.ceil((waitMs || 0) / 1000)
+    job.detail = phase === 'request' ? `Gemini ${model} · tentative ${attempt}${fallback ? ' (modèle de secours gratuit)' : ''}`
+      : phase === 'retry-wait' ? `Gemini ${model} saturé : nouvel essai dans ${seconds} s`
+        : `Quota gratuit Gemini : attente de ${seconds} s`
+    if (phase === 'request') job.progress = Math.min(58, (job.progress || 15) + 6)
+    job.model = model
+    job.updatedAt = nowIso()
+  }
+  /** Le client a déjà fourni un logo et au moins une photo : on n'appelle pas Magnific automatiquement. */
+  const hasClientVisuals = (profile) => Boolean(profile.logoAssetId) && assetsOf(profile).some((asset) => asset.source === 'upload' && ['company-photo', 'product-photo', 'photo'].includes(asset.kind))
+  async function maybeSiteImages(job, profile, user, prompts, websiteId, wanted) {
+    if (!wanted) { setStage(job, 'images', 'Vos photos importées sont réutilisées'); return {} }
+    if (hasClientVisuals(profile)) { job.imagesSkipped = true; setStage(job, 'images', 'Logo et photos fournis : aucune image générée par Magnific'); return {} }
+    setStage(job, 'images', 'Génération des photos (Magnific)')
+    saveDb(db)
+    return siteImages(profile, user, prompts, websiteId)
+  }
+  /** Construit le HTML d'une version exactement comme l'aperçu servi au navigateur. */
+  async function siteHtml(website, version, profile, origin, download = false) {
+    const design = resolveDesign({ style: version.style, brand: brandOf(profile), hints: version.designHints, variant: version.variant || 0 })
+    const images = await imageSources(version.images || {}, origin, { download })
+    const sections = new Set(version.sections || SITE_SECTIONS)
+    const siteProfile = { ...profile, phone: profile.phone, whatsapp: sections.has('whatsapp') ? profile.phone : '', socialLinks: sections.has('social') ? profile.socialLinks : [], email: sections.has('contact') ? profile.email : '', address: sections.has('contact') ? profile.address : '' }
+    if (!sections.has('contact')) { siteProfile.phone = ''; siteProfile.city = '' }
+    if (!sections.has('galerie')) images.gallery = []
+    return renderSite({ content: version.content, profile: siteProfile, design, images })
+  }
+  /** Aperçu réel obligatoire : la version n'est conservée que si son HTML se construit avec le contenu généré. */
+  async function verifyPreview(job, website, version, profile) {
+    setStage(job, 'render', 'Construction de l’aperçu HTML')
+    const html = await siteHtml(website, version, profile, 'http://127.0.0.1')
+    if (typeof html !== 'string' || !/<section\b/.test(html) || (version.content?.hero?.headline && !html.includes(escapeForCheck(version.content.hero.headline).slice(0, 20)))) throw httpError(502, 'l’aperçu du site n’a pas pu être construit', 'PREVIEW_FAILED')
+    version.previewVerifiedAt = nowIso()
+    version.previewBytes = Buffer.byteLength(html)
+  }
+  const escapeForCheck = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  /** Retire une version qui n'a pas produit d'aperçu valide. */
+  function dropVersion(website, version, previous) {
+    db.studioWebsiteVersions = db.studioWebsiteVersions.filter((item) => item !== version)
+    website.versionsCount = previous.versionsCount
+    website.currentVersion = previous.currentVersion
+  }
+  function startSiteJob({ id, profile, user, lockKey, websiteId, mode, input, work }) {
+    const existing = db.studioGenerations.find((item) => item.id === id)
+    if (existing) { if (existing.ownerId !== user.id) throw httpError(409, 'clé de soumission déjà utilisée'); return existing }
+    // Pas de doublon : une génération identique déjà en cours est renvoyée telle quelle.
+    const running = db.studioGenerations.find((item) => item.job && item.status === 'running' && item.lockKey === lockKey)
+    if (running) return running
+    const count = inflight.get(user.id) || 0
+    if (count >= MAX_INFLIGHT_PER_USER) throw httpError(429, 'deux générations sont déjà en cours, patientez quelques secondes')
+    const job = { ...newGeneration(id, profile, user, 'site', 'gemini', input), job: true, lockKey, websiteId, mode, progress: 0, stages: [], startedAt: nowIso() }
+    setStage(job, 'queued', 'Génération démarrée')
+    db.studioGenerations.push(job)
+    saveDb(db)
+    locks.add(lockKey)
+    inflight.set(user.id, count + 1)
+    const started = Date.now()
+    void (async () => {
+      try {
+        await work(job)
+        job.status = 'completed'
+        job.error = null
+        setStage(job, 'done', 'Aperçu prêt')
+        job.completedAt = nowIso()
+        audit('studio.generation.created', { by: user.id, generation: job.id, type: 'site', provider: 'gemini', profile: profile.id, model: job.model || null, durationMs: Date.now() - started })
+      } catch (error) {
+        job.status = 'failed'
+        job.error = error.message || 'génération impossible'
+        job.errorCode = error.code || null
+        if (error.diagnostics) job.diagnostics = error.diagnostics
+        job.detail = job.error
+        job.updatedAt = nowIso()
+        job.completedAt = nowIso()
+        console.error(`[studio] génération de site échouée ${JSON.stringify({ job: job.id, stage: job.stage, code: error.code || null, providerStatus: error.providerStatus ?? null, model: error.model || job.model || null, configuredModel: geminiConfig().model, durationMs: Date.now() - started, message: error.message })}`)
+        audit('studio.generation.failed', { by: user.id, generation: job.id, type: 'site', provider: 'gemini', code: error.code || null, providerStatus: error.providerStatus ?? null, model: error.model || job.model || null, durationMs: Date.now() - started })
+      } finally {
+        locks.delete(lockKey)
+        inflight.set(user.id, Math.max(0, (inflight.get(user.id) || 1) - 1))
+        saveDb(db)
+      }
+    })()
+    return job
+  }
+  function createSite(profile, user, body) {
     const id = keyId('stw', user, body)
-    const existing = db.studioWebsites.find((item) => item.id === id)
-    if (existing) return existing
+    const jobId = id.replace(/^stw-/, 'stj-')
+    const done = db.studioGenerations.find((item) => item.id === jobId)
+    if (done) { if (done.ownerId !== user.id) throw httpError(409, 'clé de soumission déjà utilisée'); return done }
     requireProvider('gemini')
     const generateImages = body.generateImages === true
-    if (generateImages) requireProvider('magnific')
+    if (generateImages && !hasClientVisuals(profile)) requireProvider('magnific')
     const sections = Array.isArray(body.sections) ? [...new Set(body.sections.filter((key) => SITE_SECTIONS.includes(key)))] : SITE_SECTIONS
     if (!sections.length) throw httpError(400, 'choisissez au moins une section')
     const website = { id, profileId: profile.id, orgId: profile.orgId || null, ownerId: user.id, name: text(body.name, 120, 'nom') || `Site ${profile.companyName}`, style: pick(body.style, SITE_STYLES, 'auto'), sections, instructions: text(body.instructions, 2000, 'consignes'), versionsCount: 0, currentVersion: 0, archived: false, createdAt: nowIso(), updatedAt: nowIso() }
-    return guarded(user, `${profile.id}:site`, async () => {
-      const result = await siteContent(profile, website, '')
-      const generated = generateImages ? await siteImages(profile, user, result.prompts, website.id) : {}
-      db.studioWebsites.push(website)
-      newVersion(website, profile, user, { ...result, images: chooseImages(profile, { generated }), variant: 0, mode: 'create' })
-      saveDb(db)
-      audit('studio.site.created', { by: user.id, site: id, profile: profile.id })
-      return website
+    return startSiteJob({
+      id: jobId, profile, user, lockKey: `${profile.id}:site`, websiteId: id, mode: 'create', input: { style: website.style, sections, generateImages, name: website.name },
+      work: async (job) => {
+        setStage(job, 'content', `Gemini ${geminiConfig().model}`)
+        saveDb(db)
+        const result = await siteContent(profile, website, '', job)
+        const generated = await maybeSiteImages(job, profile, user, result.prompts, website.id, generateImages)
+        const previous = { versionsCount: 0, currentVersion: 0 }
+        db.studioWebsites.push(website)
+        const version = newVersion(website, profile, user, { ...result, images: chooseImages(profile, { generated }), variant: 0, mode: 'create' })
+        try { await verifyPreview(job, website, version, profile) } catch (error) { dropVersion(website, version, previous); db.studioWebsites = db.studioWebsites.filter((item) => item !== website); throw error }
+        job.output = { websiteId: website.id, version: version.version, previewUrl: `/api/studio/sites/${website.id}/preview?v=${version.version}`, imagesSkipped: Boolean(job.imagesSkipped) }
+        audit('studio.site.created', { by: user.id, site: id, profile: profile.id })
+      },
     })
   }
-  async function regenerateSite(website, profile, user, body) {
+  function regenerateSite(website, profile, user, body) {
     const mode = pick(body.mode, ['design', 'images', 'all'], null)
     if (!mode) throw httpError(400, 'type de régénération inconnu')
     const key = text(body.submissionKey, 80, 'clé de soumission', true)
-    if ((website.regenKeys || []).includes(key)) return website
+    const jobId = `stj-${createHash('sha256').update(`${user.id}:${website.id}:${key}`).digest('hex').slice(0, 20)}`
+    const done = db.studioGenerations.find((item) => item.id === jobId)
+    if (done) return done
     const current = db.studioWebsiteVersions.find((item) => item.websiteId === website.id && item.version === website.currentVersion)
     if (!current) throw httpError(409, 'version introuvable')
-    if (body.style) website.style = pick(body.style, SITE_STYLES, website.style)
+    const style = body.style ? pick(body.style, SITE_STYLES, website.style) : website.style
+    const wantImages = mode === 'images' || (mode === 'all' && body.generateImages === true)
     if (mode === 'images') requireProvider('magnific')
-    if (mode === 'all') { requireProvider('gemini'); if (body.generateImages === true) requireProvider('magnific') }
-    return guarded(user, `${website.id}:regen`, async () => {
-      if (mode === 'design') newVersion(website, profile, user, { content: current.content, hints: current.designHints, images: chooseImages(profile, { previous: current.images }), variant: (current.variant || 0) + 1, mode, prompts: current.prompts, model: null })
-      if (mode === 'images') newVersion(website, profile, user, { content: current.content, hints: current.designHints, images: chooseImages(profile, { generated: await siteImages(profile, user, current.prompts || {}, website.id) }), variant: current.variant || 0, mode, prompts: current.prompts, model: null })
-      if (mode === 'all') {
-        const result = await siteContent(profile, website, text(body.instructions, 1500, 'consignes'))
-        const generated = body.generateImages === true ? await siteImages(profile, user, result.prompts, website.id) : {}
-        newVersion(website, profile, user, { ...result, images: chooseImages(profile, { generated }), variant: 0, mode })
-      }
-      website.regenKeys = [...(website.regenKeys || []), key].slice(-20)
-      saveDb(db)
-      audit('studio.site.regenerated', { by: user.id, site: website.id, mode })
-      return website
+    if (mode === 'all') { requireProvider('gemini'); if (wantImages && !hasClientVisuals(profile)) requireProvider('magnific') }
+    const instructions = mode === 'all' ? text(body.instructions, 1500, 'consignes') : ''
+    return startSiteJob({
+      id: jobId, profile, user, lockKey: `${website.id}:regen`, websiteId: website.id, mode, input: { mode, style, generateImages: wantImages },
+      work: async (job) => {
+        website.style = style
+        const previous = { versionsCount: website.versionsCount, currentVersion: website.currentVersion }
+        let version
+        if (mode === 'design') {
+          setStage(job, 'content', 'Contenu actuel conservé')
+          version = newVersion(website, profile, user, { content: current.content, hints: current.designHints, images: chooseImages(profile, { previous: current.images }), variant: (current.variant || 0) + 1, mode, prompts: current.prompts, model: null })
+        } else if (mode === 'images') {
+          setStage(job, 'images', 'Génération des photos (Magnific)')
+          saveDb(db)
+          const generated = await siteImages(profile, user, current.prompts || {}, website.id)
+          version = newVersion(website, profile, user, { content: current.content, hints: current.designHints, images: chooseImages(profile, { generated }), variant: current.variant || 0, mode, prompts: current.prompts, model: null })
+        } else {
+          setStage(job, 'content', `Gemini ${geminiConfig().model}`)
+          saveDb(db)
+          const result = await siteContent(profile, website, instructions, job)
+          const generated = await maybeSiteImages(job, profile, user, result.prompts, website.id, wantImages)
+          version = newVersion(website, profile, user, { ...result, images: chooseImages(profile, { generated }), variant: 0, mode })
+        }
+        try { await verifyPreview(job, website, version, profile) } catch (error) { dropVersion(website, version, previous); throw error }
+        website.regenKeys = [...(website.regenKeys || []), key].slice(-20)
+        job.output = { websiteId: website.id, version: version.version, previewUrl: `/api/studio/sites/${website.id}/preview?v=${version.version}`, imagesSkipped: Boolean(job.imagesSkipped) }
+        audit('studio.site.regenerated', { by: user.id, site: website.id, mode })
+      },
     })
   }
+  const jobOut = (job, isAdmin = false) => ({
+    ...generationOut(job), stage: job.stage || null, stageLabel: job.stageLabel || null, progress: job.progress ?? null, detail: job.detail || '', stages: job.stages || [],
+    websiteId: job.websiteId || null, mode: job.mode || null, errorCode: job.errorCode || null, updatedAt: job.updatedAt || job.createdAt, fallbackFrom: job.fallbackFrom || null,
+    ...(isAdmin ? { diagnostics: job.diagnostics || null } : {}),
+  })
   const siteOut = (website, withVersions = false) => {
     const versions = db.studioWebsiteVersions.filter((item) => item.websiteId === website.id).sort((a, b) => b.version - a.version)
     const current = versions.find((item) => item.version === website.currentVersion)
@@ -702,7 +846,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
       const count = (filter) => recent.filter(filter).length
       return send(200, {
         last7Days: { total: recent.length, completed: count((item) => item.status === 'completed'), failed: count((item) => item.status === 'failed'), gemini: count((item) => item.provider === 'gemini'), magnific: count((item) => item.provider === 'magnific'), sites: db.studioWebsiteVersions.filter((item) => Date.parse(item.createdAt) > since).length, newsletters: db.studioNewsletters.filter((item) => Date.parse(item.createdAt) > since).length, social: db.studioSocialPosts.filter((item) => Date.parse(item.createdAt) > since).length },
-        recent: db.studioGenerations.slice(-40).reverse().map((item) => ({ id: item.id, type: item.type, provider: item.provider, status: item.status, error: item.error, user: nameOf(item.ownerId), company: db.studioProfiles.find((profile) => profile.id === item.profileId)?.companyName || '', createdAt: item.createdAt })),
+        recent: db.studioGenerations.slice(-40).reverse().map((item) => ({ id: item.id, type: item.type, provider: item.provider, status: item.status, error: item.error, errorCode: item.errorCode || null, model: item.model || null, stage: item.stage || null, diagnostics: item.diagnostics || null, user: nameOf(item.ownerId), company: db.studioProfiles.find((profile) => profile.id === item.profileId)?.companyName || '', createdAt: item.createdAt })),
       })
     }
 
@@ -828,7 +972,12 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         return send(200, db.studioGenerations.filter((item) => item.profileId === profile.id && !item.archived && (!type || item.type === type)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 60).map(generationOut))
       }
       if (sub === 'sites' && M === 'GET') return send(200, db.studioWebsites.filter((item) => item.profileId === profile.id && !item.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((item) => siteOut(item)))
-      if (sub === 'sites' && M === 'POST') return send(201, siteOut(await createSite(profile, user, await readBody(req)), true))
+      if (sub === 'sites' && M === 'POST') return send(202, { job: jobOut(createSite(profile, user, await readBody(req)), isAdmin) })
+      if (sub === 'jobs' && M === 'GET') {
+        // Reprise du suivi après navigation : tâches en cours et récemment terminées de ce profil.
+        const since = Date.now() - 15 * 60_000
+        return send(200, db.studioGenerations.filter((item) => item.job && item.profileId === profile.id && (item.status === 'running' || Date.parse(item.completedAt || 0) > since)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5).map((item) => jobOut(item, isAdmin)))
+      }
       if (sub === 'newsletters' && M === 'GET') return send(200, db.studioNewsletters.filter((item) => item.profileId === profile.id && !item.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(newsletterOut))
       if (sub === 'newsletters' && M === 'POST') return send(201, newsletterOut(await createNewsletter(profile, user, await readBody(req))))
       return send(404, { error: 'route inconnue' })
@@ -853,6 +1002,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     if ((m = path.match(/^\/jobs\/([^/]+)$/)) && M === 'GET') {
       const generation = db.studioGenerations.find((item) => item.id === m[1])
       if (!generation || !canAccessProfile(user, db.studioProfiles.find((item) => item.id === generation.profileId))) throw httpError(404, 'génération introuvable')
+      if (generation.job) return send(200, jobOut(generation, isAdmin))
       await syncTask(generation, user)
       return send(200, generationOut(generation))
     }
@@ -868,13 +1018,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         if (!version) throw httpError(404, 'version introuvable')
         const origin = requestOrigin(req)
         const download = url.searchParams.get('download') === '1'
-        const design = resolveDesign({ style: version.style, brand: brandOf(profile), hints: version.designHints, variant: version.variant || 0 })
-        const images = await imageSources(version.images || {}, origin, { download })
-        const sections = new Set(version.sections || SITE_SECTIONS)
-        const siteProfile = { ...profile, phone: profile.phone, whatsapp: sections.has('whatsapp') ? profile.phone : '', socialLinks: sections.has('social') ? profile.socialLinks : [], email: sections.has('contact') ? profile.email : '', address: sections.has('contact') ? profile.address : '' }
-        if (!sections.has('contact')) { siteProfile.phone = ''; siteProfile.city = '' }
-        if (!sections.has('galerie')) images.gallery = []
-        return sendDocument(res, cors, renderSite({ content: version.content, profile: siteProfile, design, images }), origin, { download, filename: `${website.name}-v${version.version}.html` })
+        return sendDocument(res, cors, await siteHtml(website, version, profile, origin, download), origin, { download, filename: `${website.name}-v${version.version}.html` })
       }
       if (!m[2] && M === 'GET') return send(200, siteOut(website, true))
       if (!editable) throw httpError(403, 'action non autorisée')
@@ -891,7 +1035,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         saveDb(db)
         return send(200, siteOut(website, true))
       }
-      if (m[2] === 'regenerate' && M === 'POST') return send(200, siteOut(await regenerateSite(website, profile, user, await readBody(req)), true))
+      if (m[2] === 'regenerate' && M === 'POST') return send(202, { job: jobOut(regenerateSite(website, profile, user, await readBody(req)), isAdmin) })
       if (m[2] === 'duplicate' && M === 'POST') {
         const current = db.studioWebsiteVersions.find((item) => item.websiteId === website.id && item.version === website.currentVersion)
         const copy = { ...website, id: newId('stw'), name: `${website.name} (copie)`, versionsCount: 0, currentVersion: 0, regenKeys: [], duplicatedFrom: website.id, ownerId: user.id, createdAt: nowIso(), updatedAt: nowIso() }

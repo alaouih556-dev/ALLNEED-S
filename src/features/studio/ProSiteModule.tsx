@@ -32,6 +32,17 @@ export function ProSiteModule() {
   if (!profile.orgId) return <div className="space-y-5">{header}<Alert tone="info" title="Espace prospect">Une demande de site professionnel se fait pour un compte client. Rattachez d’abord ce profil au compte du client depuis « Profil d’entreprise ».</Alert><Button variant="outline" onClick={() => go('profile')}>Ouvrir le profil</Button></div>
   if (!canRequest) return <div className="space-y-5">{header}<Alert tone="warning">Votre compte ne permet pas de demander un site professionnel pour cette entreprise.</Alert></div>
 
+  const previewable = sites.filter((site) => site.currentVersion > 0)
+  if (creating && !previewable.length) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <Button variant="ghost" onClick={() => setCreating(false)}>← Retour aux demandes</Button>
+        <Alert tone="info" title="Aperçu requis avant la demande">Générez d’abord un mini-site IA et vérifiez son aperçu : il sert de référence réelle au développeur. La demande s’ouvre dès que l’aperçu est prêt.</Alert>
+        <Button onClick={() => go('site')}>Générer le mini-site</Button>
+      </div>
+    )
+  }
   if (creating) {
     const brand = profile.brand?.palette
     return (
@@ -40,7 +51,7 @@ export function ProSiteModule() {
         <Button variant="ghost" onClick={() => setCreating(false)}>← Retour aux demandes</Button>
         <WebsiteWizard embedded prefill={{
           orgId: profile.orgId,
-          aiSites: sites.map((site) => ({ id: site.id, name: `${site.name} · v${site.currentVersion}` })),
+          aiSites: previewable.map((site) => ({ id: site.id, name: `${site.name} · v${site.currentVersion}` })),
           values: {
             company: profile.companyName, description: profile.description || profile.descriptions.longDescription || '', contactName: profile.contactName || '', phone: profile.phone || '', email: profile.email || '',
             address: profile.address || '', city: profile.city || '', country: profile.country || 'Maroc', socialLinks: profile.socialLinks.join('\n'), existingUrl: profile.websiteUrl || '',

@@ -248,6 +248,9 @@ export function createWebsites({ db, saveDb, json, readBody, audit, access, stor
     if (body.studioWebsiteId) {
       const site = (db.studioWebsites || []).find((item) => item.id === body.studioWebsiteId && !item.archived)
       if (!site || site.orgId !== orgId) throw httpError(400, 'mini-site IA invalide pour cette entreprise')
+      // La demande au développeur exige un aperçu réel déjà construit (aucune demande sur une génération en cours ou échouée).
+      const version = (db.studioWebsiteVersions || []).find((item) => item.websiteId === site.id && item.version === site.currentVersion)
+      if (!version || !version.content?.hero?.headline) throw httpError(409, 'le mini-site IA n’a pas encore d’aperçu : terminez sa génération avant la demande', 'PREVIEW_REQUIRED')
       studioWebsiteId = site.id
     }
     const now = nowIso()
