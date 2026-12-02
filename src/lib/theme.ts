@@ -11,6 +11,7 @@ export interface ThemePalette {
 }
 
 export const THEMES: ThemePalette[] = [
+  { id: 'bordeaux', label: 'Bordeaux', accent: '#9b2c4f', accent2: '#e07a98' },
   { id: 'indigo', label: 'Indigo', accent: '#6366f1', accent2: '#0ea5e9' },
   { id: 'allneeds', label: 'ALLNEEDS', accent: '#0878f9', accent2: '#13c4e8' },
   { id: 'emeraude', label: 'Émeraude', accent: '#059669', accent2: '#84cc16' },
@@ -23,8 +24,16 @@ export type ThemeMode = 'light' | 'dark' | 'auto'
 
 const KEY = 'an-theme'
 
+/* V60 : la nouvelle palette par défaut remplace une seule fois l’ancien choix mémorisé. */
+const V60_FLAG = 'an-theme-v60'
+
 function read(): { palette: string | null; mode: ThemeMode } {
   try {
+    if (window.localStorage.getItem(V60_FLAG) !== '1') {
+      window.localStorage.setItem(V60_FLAG, '1')
+      const old = JSON.parse(window.localStorage.getItem(KEY) || '{}') as { mode?: ThemeMode }
+      window.localStorage.setItem(KEY, JSON.stringify({ palette: null, mode: old.mode ?? 'light' }))
+    }
     const raw = JSON.parse(window.localStorage.getItem(KEY) || '{}') as { palette?: string; mode?: ThemeMode }
     return { palette: raw.palette ?? null, mode: raw.mode === 'dark' || raw.mode === 'auto' ? raw.mode : 'light' }
   } catch {

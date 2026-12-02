@@ -276,15 +276,25 @@ function withProjectTools(nav: NavItem[], user: AuthUser | null): NavItem[] {
 /* ------------------------------------------------------------------ */
 
 const VARIANT_META = {
-  org: { label: 'Organisation', badge: 'Organisation', palette: 'indigo' },
-  admin: { label: 'Administration', badge: 'Admin', palette: 'indigo' },
-  concierge: { label: 'Account Manager', badge: 'Account Manager', palette: 'ocean' },
-  crm: { label: 'CRM', badge: 'CRM', palette: 'violet' },
-  client: { label: 'Espace client', badge: 'Client', palette: 'allneeds' },
+  org: { label: 'Organisation', badge: 'Organisation', palette: 'bordeaux' },
+  admin: { label: 'Administration', badge: 'Admin', palette: 'bordeaux' },
+  concierge: { label: 'Account Manager', badge: 'Account Manager', palette: 'bordeaux' },
+  crm: { label: 'CRM', badge: 'CRM', palette: 'bordeaux' },
+  client: { label: 'Espace client', badge: 'Client', palette: 'bordeaux' },
 } as const
+
+function TODAY_LABEL() {
+  const lang = (() => { try { return window.localStorage.getItem('allneeds-lang') === 'en' ? 'en-GB' : 'fr-FR' } catch { return 'fr-FR' } })()
+  return new Date().toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+}
 
 function readCollapsed() {
   try {
+    /* V60 : rail d’icônes flottant par défaut (une seule fois, ensuite le choix est respecté). */
+    if (window.localStorage.getItem('an-sidebar-v60') !== '1') {
+      window.localStorage.setItem('an-sidebar-v60', '1')
+      return true
+    }
     return window.localStorage.getItem('an-sidebar-collapsed') === '1'
   } catch {
     return false
@@ -405,6 +415,7 @@ export function AppShell({
               <Menu size={18} />
             </button>
             <div className="min-w-0">
+              <p className="an-topbar-date truncate">{TODAY_LABEL()}</p>
               <p className="an-crumb truncate">
                 <span>{meta.label}</span>
                 <ChevronRight size={13} />
