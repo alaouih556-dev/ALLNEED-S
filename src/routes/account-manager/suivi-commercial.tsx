@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, BadgeCheck, CircleHelp, CircleSlash, Lightbulb, MessageSquareText, ShieldCheck, ShoppingBag, Target } from 'lucide-react'
+import { ArrowRight, CircleHelp, CircleSlash, ShoppingBag } from 'lucide-react'
 import { ConciergeGuard, ConciergeHeading, OrgIdentity, ScopedEmpty } from '@/features/account-manager/ScopedSection'
-import { MiniStat, StatGrid } from '@/components/admin-kit'
 import { conciergeScope, useDemo, type CommercialOpportunity } from '@/store/store'
 import { PLANS, SECTOR_LABEL } from '@/data/catalog'
 import { Badge, Button, Card, Select } from '@/components/ui'
@@ -36,22 +35,14 @@ function ConciergeCommercial() {
     return { org, publishedDiagnostic, pendingDiagnostic, activeMission, completedMission, offer, blocker, signal, question, openOpp }
   }), [orgs, state.diagnostics, state.missions, opportunities])
   const visible = candidatePlans.filter((item) => selectedOrg === 'toutes' || item.org.id === selectedOrg)
-  const openCount = opportunities.filter((item) => !['acceptee', 'refusee'].includes(item.status)).length
-  const presentedCount = opportunities.filter((item) => ['proposee', 'interessee'].includes(item.status)).length
 
   const createOpportunity = (orgId: string, offer: MissionOffer, signal: string) => dispatch({ type: 'COMMERCIAL_OPPORTUNITY_CREATE', opportunity: { orgId, offerCode: offer.code as 'PRO' | 'PERFORMANCE', offerName: offer.name, signal } })
 
   return <ConciergeGuard><div className="concierge-commercial-page">
-    <ConciergeHeading eyebrow="Développement client" title="Offres complémentaires" description="Proposez la suite qui répond au vrai besoin, à partir d’un diagnostic publié. Le client reste libre de poursuivre ou non." actions={<div className="cg-hero-select"><Select aria-label="Filtrer par entreprise" value={selectedOrg} onChange={(event) => setSelectedOrg(event.target.value)}><option value="toutes">Tout le portefeuille</option>{orgs.map((org) => <option value={org.id} key={org.id}>{org.name}</option>)}</Select></div>}/>
+    <ConciergeHeading eyebrow="Suivi des clients" title="Propositions" description="Quand le bilan d’un client est publié, proposez-lui la suite ici. Le client reste libre d’accepter ou non." actions={<div className="cg-hero-select"><Select aria-label="Filtrer par entreprise" value={selectedOrg} onChange={(event) => setSelectedOrg(event.target.value)}><option value="toutes">Tout le portefeuille</option>{orgs.map((org) => <option value={org.id} key={org.id}>{org.name}</option>)}</Select></div>}/>
 
-    <StatGrid>
-      <MiniStat icon={<ShoppingBag size={18}/>} tone="indigo" label="Pistes à qualifier" value={candidatePlans.filter((item) => item.offer && !item.blocker).length} hint="Priorité issue d’un diagnostic publié"/>
-      <MiniStat icon={<MessageSquareText size={18}/>} tone="sky" label="Offres en suivi" value={openCount}/>
-      <MiniStat icon={<BadgeCheck size={18}/>} tone="emerald" label="Offres présentées" value={presentedCount}/>
-      <MiniStat icon={<ShieldCheck size={18}/>} tone="amber" label="Entreprises du portefeuille" value={orgs.length} hint="Le client reste libre de choisir"/>
-    </StatGrid>
 
-    <div className="commercial-work-heading"><div><h2>Opportunités à discuter</h2></div><span>Une recommandation n’est pas une vente conclue.</span></div>
+    <div className="commercial-work-heading"><div><h2>Vos entreprises</h2></div><span>Une proposition n’est pas une vente conclue.</span></div>
     <div className="commercial-candidate-list">{visible.map(({ org, publishedDiagnostic, pendingDiagnostic, activeMission, completedMission, offer, blocker, signal, question, openOpp }) => {
       const offerPrice = offer ? offer.priceLaunch ?? offer.priceNormal : null
       const opportunity = opportunities.filter((item) => item.orgId === org.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]

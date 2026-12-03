@@ -222,7 +222,7 @@ try {
   x = await req('/api/crm/me', { cookie: crmUser })
   assert(x.status === 200 && !x.data.isAdmin && x.data.permissions.includes('contacts.view') && !x.data.permissions.includes('users.manage'), 'rôle CRM : droits d’agent dans le CRM')
   assert((await req('/api/crm/contacts?pageSize=50', { cookie: crmUser })).data.total >= 1, 'rôle CRM : voit les contacts de sa base')
-  assert((await req('/api/sales/presentation', { cookie: crmUser })).status === 200, 'rôle CRM : présentation commerciale accessible')
+  assert((await req('/api/sales/presentation', { cookie: crmUser })).status === 403, 'rôle CRM : présentation commerciale refusée (réservée aux administrateurs)')
   for (const path of ['/api/crm/users', '/api/crm/settings', '/api/admin/orgs', '/api/needs', '/api/admin/sales-access']) assert((await req(path, { cookie: crmUser })).status === 403, `rôle CRM : ${path} refusé`)
   assert((await req('/api/crm/agents', { cookie: admin })).data.rows.some((a) => a.email === 'crm@test.ma'), 'rôle CRM : suivi dans la performance des agents')
 

@@ -34,7 +34,7 @@ function SalesPresentationRoute() {
 }
 
 function Denied() {
-  return <GateMessage title="Accès non autorisé" detail="La présentation commerciale est réservée aux administrateurs et aux commerciaux ALLNEEDS." />
+  return <GateMessage title="Accès non autorisé" detail="La présentation commerciale est réservée aux administrateurs ALLNEEDS." />
 }
 
 function PresentationLoader() {

@@ -932,8 +932,8 @@ h1,h2,h3,h4,.font-display{font-family:'Manrope','DM Sans',system-ui,sans-serif;l
 .an-nav-icon{display:grid;place-items:center;flex-shrink:0}
 .an-nav-icon svg{width:17px;height:17px}
 .an-nav-badge{border-radius:999px;background:var(--an-accent);padding:1px 7px;font-size:.65rem;font-weight:700;color:#fff}
-.an-sidebar-foot{display:grid;gap:8px;padding:12px;border-top:1px solid rgba(255,255,255,.06)}
-.an-side-user{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:rgba(255,255,255,.04)}
+.an-sidebar-foot{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px;border-top:1px solid rgba(255,255,255,.06)}
+.an-side-user{display:flex;min-width:0;align-items:center;gap:10px;padding:8px;border-radius:12px;background:rgba(255,255,255,.04)}
 .an-side-user b{display:block;font-size:.78rem;color:#e2e8f0}
 .an-side-user small{display:block;font-size:.68rem;color:#64748b}
 .an-side-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;color:#94a3b8;transition:.15s}
@@ -2623,3 +2623,306 @@ a.cl-space:hover{border-color:color-mix(in srgb,var(--an-accent) 35%,white);tran
 .st-job-steps li.is-current{background:var(--an-accent,#6366f1);color:#fff;border-color:transparent}
 .st-job-detail{margin-top:8px;font-size:.78rem;color:var(--an-text-2,#334155)}
 .st-job-note{margin-top:4px;font-size:.72rem;color:var(--an-muted,#64748b)}
+
+/* ===== V81 — Account Manager : accueil simple (une action à la fois, 4 étapes, entreprises) ===== */
+.am-home{display:grid;gap:0}
+.am-block{margin-bottom:28px}
+.am-title{margin:0 0 12px;font-family:'Manrope',sans-serif;font-size:1.15rem;font-weight:800;letter-spacing:-.02em;color:var(--an-text)}
+.am-title-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
+.am-sub{margin:-4px 0 14px;color:var(--an-muted);font-size:.9rem}
+.am-inline-btn{border:0;background:none;padding:6px 0;font:inherit;font-size:.88rem;font-weight:700;color:var(--an-accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.am-more{margin-top:10px;color:var(--an-muted);font-size:.86rem}
+
+/* À faire : des cartes larges, numérotées, un seul bouton chacune */
+.am-todos{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.am-todo{display:grid;grid-template-columns:32px 48px minmax(0,1fr) auto;align-items:center;gap:14px;min-height:76px;padding:14px 16px;border-radius:18px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface));color:var(--an-text);transition:border-color .15s,box-shadow .15s}
+.am-todo:hover{border-color:color-mix(in srgb,var(--an-accent) 45%,transparent)}
+.am-todo:focus-visible{outline:3px solid color-mix(in srgb,var(--an-accent) 55%,transparent);outline-offset:2px}
+.am-todo.is-first{border-color:color-mix(in srgb,var(--an-accent) 55%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--an-accent) 10%,transparent)}
+.am-todo-n{display:grid;place-items:center;width:32px;height:32px;border-radius:999px;background:color-mix(in srgb,var(--an-accent) 12%,transparent);color:var(--an-accent);font-weight:800;font-size:.95rem}
+.am-todo.is-first .am-todo-n{background:var(--an-accent);color:#fff}
+.am-todo-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:color-mix(in srgb,var(--an-accent) 9%,transparent);color:var(--an-accent)}
+.am-todo-copy{display:grid;gap:3px;min-width:0}
+.am-todo-title{font-size:1rem;font-weight:750;line-height:1.3;overflow-wrap:anywhere}
+.am-todo-why{color:var(--an-muted);font-size:.88rem;line-height:1.4}
+.am-todo-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 18px;border-radius:999px;background:var(--an-accent);color:#fff;font-weight:750;font-size:.92rem;white-space:nowrap}
+.am-todo:not(.is-first) .am-todo-btn{background:color-mix(in srgb,var(--an-accent) 12%,transparent);color:var(--an-accent)}
+.am-done{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:20px;border-radius:18px;border:1px dashed var(--an-line);color:var(--an-text)}
+.am-done-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:color-mix(in srgb,#16a34a 14%,transparent);color:#16a34a}
+.am-done > div{flex:1;min-width:200px}
+.am-done-title{margin:0;font-weight:750}
+.am-done-text{margin:2px 0 0;color:var(--an-muted);font-size:.9rem}
+
+/* Le parcours : 4 étapes cliquables qui filtrent la liste */
+.am-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;counter-reset:none}
+.am-step{position:relative;display:grid;gap:6px;align-content:start;min-height:132px;padding:14px;border-radius:18px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface));color:var(--an-text);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.am-step:not(:last-child)::after{content:'';position:absolute;top:30px;right:-10px;width:10px;height:2px;background:var(--an-line)}
+.am-step:hover{border-color:color-mix(in srgb,var(--an-accent) 45%,transparent)}
+.am-step:focus-visible{outline:3px solid color-mix(in srgb,var(--an-accent) 55%,transparent);outline-offset:2px}
+.am-step[aria-pressed='true']{border-color:var(--an-accent);background:color-mix(in srgb,var(--an-accent) 9%,var(--glass-strong,var(--an-surface)))}
+.am-step-top{display:flex;align-items:center;gap:8px}
+.am-step-n{display:grid;place-items:center;width:28px;height:28px;border-radius:999px;background:var(--an-accent);color:#fff;font-weight:800;font-size:.85rem}
+.am-step-ic{color:var(--an-accent);display:grid}
+.am-step-count{margin-left:auto;font-family:'Manrope',sans-serif;font-size:1.5rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.am-step-title{font-weight:800;font-size:.98rem}
+.am-step-text{color:var(--an-muted);font-size:.84rem;line-height:1.4}
+
+/* Entreprises : nom, piste de 4 étapes, statut en clair */
+.am-orgs{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.am-org{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr) auto;align-items:center;gap:16px;min-height:68px;padding:12px 16px;border-radius:16px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface));color:var(--an-text)}
+.am-org:hover{border-color:color-mix(in srgb,var(--an-accent) 45%,transparent)}
+.am-org:focus-visible{outline:3px solid color-mix(in srgb,var(--an-accent) 55%,transparent);outline-offset:2px}
+.am-org-id{display:grid;gap:2px;min-width:0}
+.am-org-name{font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.am-org-city{display:flex;align-items:center;gap:4px;color:var(--an-muted);font-size:.82rem}
+.am-org-progress{display:grid;gap:6px;min-width:0}
+.am-track{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:220px}
+.am-track i{height:6px;border-radius:999px;background:var(--an-line)}
+.am-track i.is-done{background:color-mix(in srgb,var(--an-accent) 55%,transparent)}
+.am-track i.is-now{background:var(--an-accent)}
+.am-org-status{color:var(--an-muted);font-size:.86rem;line-height:1.35}
+.am-org-status.is-you{color:var(--an-text);font-weight:700}
+.am-org-open{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--an-line);font-weight:700;font-size:.88rem;color:var(--an-accent)}
+
+@media (max-width:900px){
+  .am-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .am-step::after{display:none}
+  .am-org{grid-template-columns:minmax(0,1fr) auto}
+  .am-org-progress{grid-column:1 / -1;grid-row:2}
+}
+@media (max-width:560px){
+  .am-todo{grid-template-columns:32px minmax(0,1fr);gap:10px 12px}
+  .am-todo-ic{display:none}
+  .am-todo-btn{grid-column:1 / -1;justify-content:center}
+  .am-step{min-height:0}
+}
+@media (prefers-reduced-motion:reduce){.am-todo,.am-step,.am-org{transition:none}}
+/* Mode sombre : boutons secondaires et numéros lisibles sur fond bordeaux */
+.an-shell[data-mode="dark"] :is(.am-todo:not(.is-first) .am-todo-btn,.am-todo-n,.am-org-open,.am-inline-btn){color:color-mix(in srgb,var(--an-accent) 45%,white)}
+.an-shell[data-mode="dark"] .am-todo:not(.is-first) .am-todo-btn{background:color-mix(in srgb,var(--an-accent) 28%,transparent)}
+.an-shell[data-mode="dark"] .am-todo.is-first .am-todo-n{color:#fff}
+
+/* ===== V82 — Account Manager : fiche entreprise (où en est-elle, quoi faire, qui appeler) ===== */
+.am-back{display:inline-flex;align-items:center;gap:6px;margin-bottom:10px;font-size:.88rem;font-weight:700;color:var(--an-accent);width:max-content}
+.am-where{display:grid;gap:12px;padding:18px;border-radius:18px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface))}
+.am-where-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.am-where-step{position:relative;display:grid;justify-items:center;gap:6px;text-align:center;color:var(--an-muted);font-size:.86rem;font-weight:650}
+.am-where-step:not(:last-child)::after{content:'';position:absolute;top:17px;left:calc(50% + 22px);right:calc(-50% + 22px);height:2px;background:var(--an-line)}
+.am-where-step.is-done:not(:last-child)::after{background:color-mix(in srgb,var(--an-accent) 55%,transparent)}
+.am-where-n{display:grid;place-items:center;width:36px;height:36px;border-radius:999px;border:2px solid var(--an-line);background:var(--an-surface);font-weight:800;color:var(--an-muted)}
+.am-where-step.is-done .am-where-n{border-color:transparent;background:color-mix(in srgb,var(--an-accent) 16%,transparent);color:var(--an-accent)}
+.am-where-step.is-now{color:var(--an-text);font-weight:800}
+.am-where-step.is-now .am-where-n{border-color:var(--an-accent);background:var(--an-accent);color:#fff;box-shadow:0 0 0 5px color-mix(in srgb,var(--an-accent) 14%,transparent)}
+.am-where-status{margin:0;text-align:center;color:var(--an-muted);font-size:.95rem}
+.am-where-status.is-you{color:var(--an-text);font-weight:750}
+.am-next{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:14px;padding:18px;border-radius:18px;border:1px solid color-mix(in srgb,var(--an-accent) 45%,transparent);background:var(--glass-strong,var(--an-surface));box-shadow:0 0 0 4px color-mix(in srgb,var(--an-accent) 8%,transparent)}
+.am-next-copy{display:grid;gap:4px;min-width:0}
+.am-next-copy p{margin:0}
+.am-next-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end}
+.am-next-note{display:inline-flex;align-items:center;gap:5px;color:var(--an-muted);font-size:.86rem}
+.am-contact{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:16px 18px;border-radius:18px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface))}
+.am-contact-who{display:grid;gap:1px;margin-right:auto;min-width:0}
+.am-contact-name{font-weight:750}
+.am-contact-role{color:var(--an-muted);font-size:.84rem}
+.am-contact-link,.am-contact-none{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--an-line);font-size:.9rem;font-weight:650;overflow-wrap:anywhere}
+.am-contact-link{color:var(--an-accent)}
+.am-contact-link:hover{border-color:var(--an-accent)}
+.am-contact-none{color:var(--an-muted);border-style:dashed}
+.am-activity{display:grid;gap:8px}
+.am-activity-group{border-radius:16px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface))}
+.am-activity-group summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:0 16px;font-weight:750;cursor:pointer;list-style:none}
+.am-activity-group summary::-webkit-details-marker{display:none}
+.am-activity-group summary::after{content:'+';margin-left:8px;color:var(--an-accent);font-size:1.2rem;font-weight:700}
+.am-activity-group[open] summary::after{content:'−'}
+.am-activity-group summary > span:first-child{margin-right:auto}
+.am-activity-count{display:grid;place-items:center;min-width:28px;height:24px;padding:0 8px;border-radius:999px;background:color-mix(in srgb,var(--an-accent) 12%,transparent);color:var(--an-accent);font-size:.82rem;font-weight:800}
+.am-activity-group ul{display:grid;margin:0;padding:0 16px 12px;list-style:none}
+.am-activity-group li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--an-line);font-size:.9rem}
+.am-activity-title{min-width:0;overflow-wrap:anywhere}
+@media (max-width:640px){
+  .am-next{grid-template-columns:minmax(0,1fr)}
+  .am-next .am-todo-ic,.am-next .am-done-ic{display:none}
+  .am-next-actions{justify-content:stretch}
+  .am-next-actions > *{flex:1 1 100%}
+  .am-next-actions button{width:100%;justify-content:center}
+  .am-where-step:not(.is-now) .am-where-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .am-contact-who{flex-basis:100%}
+}
+.an-shell[data-mode="dark"] :is(.am-back,.am-contact-link,.am-activity-count,.am-activity-group summary::after,.am-where-step.is-done .am-where-n){color:color-mix(in srgb,var(--an-accent) 45%,white)}
+/* Filtres simples (pastilles) des pages Account Manager */
+.am-filters{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.am-chips{display:flex;flex-wrap:wrap;gap:8px}
+.am-chip{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--an-line);background:var(--glass-strong,var(--an-surface));color:var(--an-text);font:inherit;font-size:.88rem;font-weight:650;cursor:pointer}
+.am-chip b{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--an-accent) 12%,transparent);color:var(--an-accent);font-size:.78rem}
+.am-chip:hover{border-color:color-mix(in srgb,var(--an-accent) 45%,transparent)}
+.am-chip:focus-visible{outline:3px solid color-mix(in srgb,var(--an-accent) 55%,transparent);outline-offset:2px}
+.am-chip[aria-pressed='true']{border-color:var(--an-accent);background:var(--an-accent);color:#fff}
+.am-chip[aria-pressed='true'] b{background:rgba(255,255,255,.22);color:#fff}
+.an-shell[data-mode="dark"] .am-chip:not([aria-pressed='true']) b{color:color-mix(in srgb,var(--an-accent) 45%,white)}
+
+/* ===== V83 — Account Manager : cartes de liste (missions, besoins), mêmes jetons en clair et sombre ===== */
+.am-items{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.am-item{display:grid;gap:14px;padding:18px 20px;border-radius:18px;border:1px solid var(--glass-line,var(--an-line));background:var(--glass-strong,var(--an-surface));color:var(--an-text)}
+.am-item.is-urgent{border-left:4px solid #dc2626}
+.am-item.is-waiting{border-left:4px solid #d97706}
+.am-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.am-item-id{display:grid;gap:4px;min-width:0}
+.am-item-org{display:inline-flex;align-items:center;gap:6px;color:var(--an-muted);font-size:.84rem;font-weight:650}
+.am-item-org a{color:inherit!important;font-size:inherit;font-weight:inherit}
+.am-item-org a > span:first-child{display:none}
+.am-item-title{margin:0;font-family:'Manrope',sans-serif;font-size:1.08rem;font-weight:800;letter-spacing:-.01em;line-height:1.3;color:var(--an-text)}
+.am-item-text{margin:0;color:var(--an-muted);font-size:.9rem;line-height:1.45}
+.am-item-badges{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.am-item-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.am-item-facts > div{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--an-text) 4%,transparent)}
+.am-item-facts dt{color:var(--an-muted);font-size:.78rem;font-weight:600}
+.am-item-facts dd{margin:2px 0 0;font-weight:750;font-size:.95rem}
+.am-item-note{margin:0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--an-text) 4%,transparent);font-size:.88rem;line-height:1.45}
+.am-item-note.is-info{background:color-mix(in srgb,#0284c7 12%,transparent)}
+.am-item-note.is-warn{background:color-mix(in srgb,#d97706 14%,transparent)}
+.am-item-more summary{cursor:pointer;color:var(--an-accent);font-weight:700;font-size:.88rem}
+.am-item-more ul{margin:8px 0 0;padding-left:18px;display:grid;gap:4px;font-size:.88rem}
+.am-item-next{padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--an-accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--an-accent) 22%,transparent)}
+.am-item-next strong{display:block;font-size:.95rem}
+.am-item-next p{margin:3px 0 0;color:var(--an-muted);font-size:.88rem;line-height:1.45}
+.am-item-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding-top:14px;border-top:1px solid var(--an-line)}
+.am-item-status{display:flex;align-items:center;gap:10px;font-size:.86rem;color:var(--an-muted);font-weight:600}
+.am-item-status select{min-width:190px}
+.am-item-wait{color:#b45309;font-size:.88rem;font-weight:650}
+.am-item-meta{color:var(--an-muted);font-size:.86rem}
+.am-item-link{display:inline-flex;align-items:center;gap:6px;margin-left:auto;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--an-accent) 40%,transparent);color:var(--an-accent);font-weight:700;font-size:.88rem;white-space:nowrap}
+.am-item-link:hover{background:color-mix(in srgb,var(--an-accent) 8%,transparent)}
+.am-mini-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+.am-mini-steps li{display:flex;align-items:center;gap:7px;min-height:38px;padding:0 10px;border-radius:10px;background:color-mix(in srgb,var(--an-text) 4%,transparent);color:var(--an-muted);font-size:.84rem;font-weight:600}
+.am-mini-steps li > span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:999px;background:color-mix(in srgb,var(--an-text) 9%,transparent);font-size:.75rem;font-weight:800}
+.am-mini-steps li.is-done > span{background:color-mix(in srgb,#16a34a 16%,transparent);color:#16a34a}
+.am-mini-steps li.is-now{background:color-mix(in srgb,var(--an-accent) 10%,transparent);color:var(--an-text);font-weight:800}
+.am-mini-steps li.is-now > span{background:var(--an-accent);color:#fff}
+@media (max-width:640px){
+  .am-item{padding:16px}
+  .am-item-head{flex-direction:column}
+  .am-item-badges{justify-content:flex-start}
+  .am-item-facts{grid-template-columns:1fr 1fr}
+  .am-mini-steps{grid-template-columns:1fr 1fr}
+  .am-item-status{flex-wrap:wrap;width:100%}
+  .am-item-status select{flex:1}
+  .am-item-link{margin-left:0;width:100%;justify-content:center}
+}
+.an-shell[data-mode="dark"] :is(.am-item-link,.am-item-more summary){color:color-mix(in srgb,var(--an-accent) 45%,white)}
+.an-shell[data-mode="dark"] .am-item-wait{color:#fbbf24}
+.an-shell[data-mode="dark"] .am-mini-steps li.is-done > span{color:#4ade80}
+.am-items-2{grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
+.am-item-facts-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.am-count{display:inline-grid;place-items:center;min-width:26px;height:24px;margin-left:6px;padding:0 8px;border-radius:999px;background:color-mix(in srgb,var(--an-accent) 12%,transparent);color:var(--an-accent);font-size:.8rem;vertical-align:middle}
+.am-org-2{grid-template-columns:minmax(0,1fr) auto}
+.am-org-badges{display:inline-flex;align-items:center;gap:10px}
+@media (max-width:560px){.am-org-2{grid-template-columns:minmax(0,1fr)}.am-org-2 .am-todo-btn{justify-content:center}.am-org-badges{justify-content:space-between}}
+.an-shell[data-mode="dark"] .am-count{color:color-mix(in srgb,var(--an-accent) 45%,white)}
+.am-item-meta{display:inline-flex;flex-wrap:wrap;gap:4px 12px}
+.am-item-status > span{white-space:nowrap}
+
+/* ===== V84 — Account Manager, mode clair : verre dépoli teinté (plus de blocs blancs plats) ===== */
+.an-shell[data-mode="light"]{
+  --am-glass:linear-gradient(140deg,rgba(255,255,255,.66) 0%,color-mix(in srgb,var(--an-accent) 7%,rgba(255,255,255,.38)) 100%);
+  --am-glass-inner:color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.42));
+  --am-glass-edge:rgba(255,255,255,.78);
+  --am-glass-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 color-mix(in srgb,var(--an-accent) 8%,transparent),0 14px 34px -22px color-mix(in srgb,var(--an-accent) 55%,rgba(60,15,35,.45));
+}
+/* Lueurs douces derrière la page pour que le flou se voie */
+.an-shell[data-mode="light"] .an-main:has(.am-home){position:relative;isolation:isolate}
+.an-shell[data-mode="light"] .an-main:has(.am-home)::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(520px 420px at 92% 18%,color-mix(in srgb,var(--an-accent) 20%,transparent),transparent 70%),
+  radial-gradient(560px 460px at 8% 55%,color-mix(in srgb,#f0a3bd 34%,transparent),transparent 70%),
+  radial-gradient(620px 480px at 70% 92%,color-mix(in srgb,#c9b6f2 30%,transparent),transparent 70%)}
+.an-shell[data-mode="light"] :is(.am-todo,.am-step,.am-org,.am-item,.am-where,.am-next,.am-contact,.am-activity-group,.am-done){
+  background:var(--am-glass);border:1px solid var(--am-glass-edge);box-shadow:var(--am-glass-shadow);
+  backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6)}
+.an-shell[data-mode="light"] .am-done{border-style:solid}
+.an-shell[data-mode="light"] :is(.am-todo.is-first,.am-next){border-color:color-mix(in srgb,var(--an-accent) 40%,white);box-shadow:var(--am-glass-shadow),0 0 0 4px color-mix(in srgb,var(--an-accent) 9%,transparent)}
+.an-shell[data-mode="light"] .am-step[aria-pressed='true']{background:linear-gradient(140deg,color-mix(in srgb,var(--an-accent) 14%,rgba(255,255,255,.6)),color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.35)));border-color:var(--an-accent)}
+.an-shell[data-mode="light"] .am-item.is-urgent{border-left:4px solid #dc2626}
+.an-shell[data-mode="light"] .am-item.is-waiting{border-left:4px solid #d97706}
+.an-shell[data-mode="light"] :is(.am-todo,.am-step,.am-org,.am-item):hover{border-color:color-mix(in srgb,var(--an-accent) 35%,white)}
+/* Blocs internes : verre teinté, jamais blanc plat */
+.an-shell[data-mode="light"] :is(.am-item-facts > div,.am-item-note,.am-mini-steps li,.am-where-n,.am-todo-ic,.am-contact-link,.am-contact-none,.am-org-open,.am-item-link,.am-chip:not([aria-pressed='true'])){
+  background:var(--am-glass-inner);border-color:var(--am-glass-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
+.an-shell[data-mode="light"] :is(.am-item-facts > div,.am-item-note,.am-mini-steps li){border:1px solid var(--am-glass-edge)}
+.an-shell[data-mode="light"] .am-chip:not([aria-pressed='true']){backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.an-shell[data-mode="light"] .am-mini-steps li.is-now{background:color-mix(in srgb,var(--an-accent) 13%,rgba(255,255,255,.5))}
+.an-shell[data-mode="light"] .am-item-note.is-info{background:color-mix(in srgb,#0284c7 11%,rgba(255,255,255,.45))}
+.an-shell[data-mode="light"] .am-item-note.is-warn{background:color-mix(in srgb,#d97706 13%,rgba(255,255,255,.45))}
+.an-shell[data-mode="light"] .am-item-next{background:linear-gradient(120deg,color-mix(in srgb,var(--an-accent) 12%,rgba(255,255,255,.5)),color-mix(in srgb,var(--an-accent) 5%,rgba(255,255,255,.3)));border-color:color-mix(in srgb,var(--an-accent) 24%,white)}
+.an-shell[data-mode="light"] .am-item-foot{border-top-color:color-mix(in srgb,var(--an-accent) 14%,rgba(255,255,255,.6))}
+.an-shell[data-mode="light"] .am-home :is(select,input):not([type="checkbox"]):not([type="radio"]){background-color:color-mix(in srgb,var(--an-accent) 7%,rgba(255,255,255,.5))!important;border:1px solid var(--am-glass-edge)!important;box-shadow:inset 0 1px 2px color-mix(in srgb,var(--an-accent) 10%,transparent)!important}
+.an-shell[data-mode="light"] .am-home .an-search,.an-shell[data-mode="light"] .am-filters > :last-child:not(.am-chips){background:var(--am-glass-inner);border-color:var(--am-glass-edge);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.an-shell[data-mode="light"] .am-track i:not(.is-done):not(.is-now){background:color-mix(in srgb,var(--an-accent) 12%,rgba(255,255,255,.6))}
+@supports not (backdrop-filter:blur(1px)){.an-shell[data-mode="light"] :is(.am-todo,.am-step,.am-org,.am-item,.am-where,.am-next,.am-contact,.am-activity-group,.am-done){background:rgba(255,255,255,.86)}}
+.an-shell[data-mode="light"] .an-main.an-main .am-home :is(select,input)[class*="rounded-"].border:not([type="checkbox"]):not([type="radio"]){background:color-mix(in srgb,var(--an-accent) 8%,rgba(255,255,255,.48))!important;border-color:var(--am-glass-edge)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.an-shell[data-mode="light"] .am-where-step.is-now .am-where-n{background:var(--an-accent);border-color:var(--an-accent);color:#fff;box-shadow:0 0 0 5px color-mix(in srgb,var(--an-accent) 14%,transparent)}
+.an-shell[data-mode="light"] .am-where-step.is-done .am-where-n{background:color-mix(in srgb,var(--an-accent) 16%,rgba(255,255,255,.5));color:var(--an-accent)}
+
+/* ===== V85 — Mode clair, tous les rôles : verre dépoli teinté partout (cartes, panneaux, tableaux) ===== */
+/* Jetons : le verre n'est plus blanc pur mais légèrement teinté de la couleur d'accent */
+.an-shell[data-mode="light"]{
+  --glass:color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.5));
+  --glass-strong:color-mix(in srgb,var(--an-accent) 5%,rgba(255,255,255,.62));
+  --glass-line:rgba(255,255,255,.78);
+}
+/* Lueurs douces derrière chaque page pour que le flou se voie */
+.an-shell[data-mode="light"] .an-main{position:relative;isolation:isolate}
+.an-shell[data-mode="light"] .an-main::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(520px 420px at 92% 14%,color-mix(in srgb,var(--an-accent) 20%,transparent),transparent 70%),
+  radial-gradient(560px 460px at 6% 48%,color-mix(in srgb,#f0a3bd 32%,transparent),transparent 70%),
+  radial-gradient(620px 480px at 72% 86%,color-mix(in srgb,#c9b6f2 28%,transparent),transparent 70%)}
+
+/* Surfaces principales : cartes, panneaux, blocs nommés *-card / *-panel / *-box / *-tile, tableaux enveloppés */
+.an-shell[data-mode="light"] .an-main.an-main :is(
+  .an-panel,.an-kpi,.an-statcard,.crm-table-wrap,.allneeds-card,
+  .bg-white:is(.rounded-lg,.rounded-xl,.rounded-2xl,.rounded-3xl),
+  [class*="rounded-"]:is(.bg-white,[class*="bg-white/"]).border,
+  [class*="-card"]:not([class*="-card-"]):not(button):not(a):not(.am-item),
+  [class*="-panel"]:not([class*="-panel-"]):not(button):not(a),
+  [class*="-box"]:not([class*="-box-"]):not(button):not(a):not(input),
+  [class*="table-wrap"],
+  details[class]:not(.am-activity-group):not(.am-item-more)
+):not(.an-hero *):not(.an-hero-banner *):not(.an-badge):not([role="dialog"]):not([role="dialog"] *){
+  background:linear-gradient(140deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--an-accent) 7%,rgba(255,255,255,.36)) 100%)!important;
+  border-color:rgba(255,255,255,.78)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 color-mix(in srgb,var(--an-accent) 8%,transparent),0 14px 34px -22px color-mix(in srgb,var(--an-accent) 50%,rgba(60,15,35,.45))!important;
+  backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6)}
+/* Un bloc en verre dans un autre : teinte simple, sans ombre ni second flou */
+.an-shell[data-mode="light"] .an-main.an-main :is(.an-panel,.allneeds-card,[class*="-card"],[class*="-panel"]) :is(.allneeds-card,[class*="-card"]:not([class*="-card-"]),[class*="-box"]:not([class*="-box-"])):not(button):not(a):not(input):not(.am-item){
+  background:color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.42))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+
+/* Fonds clairs secondaires (blocs internes) : verre teinté au lieu de gris/blanc */
+.an-shell[data-mode="light"] .an-main.an-main :is(.bg-ink-50,.bg-slate-50,.bg-gray-50,.bg-zinc-50,.bg-neutral-50,.bg-white):not(button):not(a):not(input):not(select):not(textarea):not(.an-hero *):not(.an-hero-banner *):not([role="dialog"] *):not(.rounded-full){
+  background-color:color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.42))!important}
+
+/* Tableaux : lignes transparentes sur le verre, en-tête teinté, survol rosé */
+.an-shell[data-mode="light"] .an-main.an-main table{background:transparent!important}
+.an-shell[data-mode="light"] .an-main.an-main table :is(tbody,tr,td){background-color:transparent!important}
+.an-shell[data-mode="light"] .an-main.an-main table thead{background:color-mix(in srgb,var(--an-accent) 8%,rgba(255,255,255,.35))!important}
+.an-shell[data-mode="light"] .an-main.an-main table thead th{color:var(--an-muted)!important;border-bottom:1px solid color-mix(in srgb,var(--an-accent) 14%,rgba(255,255,255,.6))!important}
+.an-shell[data-mode="light"] .an-main.an-main table tbody tr{border-color:color-mix(in srgb,var(--an-accent) 10%,rgba(255,255,255,.6))!important}
+.an-shell[data-mode="light"] .an-main.an-main table tbody td{border-color:color-mix(in srgb,var(--an-accent) 10%,rgba(255,255,255,.6))!important}
+.an-shell[data-mode="light"] .an-main.an-main table tbody tr:hover > td{background-color:color-mix(in srgb,var(--an-accent) 6%,rgba(255,255,255,.3))!important}
+/* Un tableau sans enveloppe garde un cadre en verre */
+.an-shell[data-mode="light"] .an-main.an-main :is(.overflow-x-auto,.overflow-auto):has(> table){border-radius:var(--v60-r,18px)}
+
+/* Champs : verre teinté (une règle plus ancienne les forçait en blanc) */
+.an-shell[data-mode="light"] .an-main.an-main :is(input,select,textarea)[class*="rounded-"]:not([type="checkbox"]):not([type="radio"]):not(.an-hero *):not(.an-hero-banner *),
+.an-shell[data-mode="light"] .an-main.an-main :is(input,select,textarea):not([class]):not([type="checkbox"]):not([type="radio"]){
+  background:color-mix(in srgb,var(--an-accent) 8%,rgba(255,255,255,.5))!important;border-color:rgba(255,255,255,.78)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+.an-shell[data-mode="light"] .an-main.an-main :is(input,select,textarea):focus{background:rgba(255,255,255,.75)!important;border-color:var(--an-accent)!important}
+
+/* Séparateurs plus doux sur le verre */
+.an-shell[data-mode="light"] .an-main.an-main :is(.divide-y,.divide-ink-50,.divide-ink-100) > * + *{border-color:color-mix(in srgb,var(--an-accent) 10%,rgba(255,255,255,.55))!important}
+@supports not (backdrop-filter:blur(1px)){.an-shell[data-mode="light"] .an-main.an-main :is(.an-panel,.allneeds-card,[class*="-card"],[class*="-panel"]){background:rgba(255,255,255,.88)!important}}
+/* Blocs « article » dans les grilles de résumé / statistiques / listes : verre teinté aussi */
+.an-shell[data-mode="light"] .an-main.an-main :is([class*="-summary"],[class*="-stats"],[class*="-kpis"],[class*="-grid"],[class*="-list"]):not(.am-items):not(.am-orgs) > :is(article,section,div[class]):not(.an-hero *):not([class*="-card"]){
+  background:linear-gradient(140deg,rgba(255,255,255,.6),color-mix(in srgb,var(--an-accent) 7%,rgba(255,255,255,.34)))!important;border-color:rgba(255,255,255,.78)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 26px -20px color-mix(in srgb,var(--an-accent) 45%,rgba(60,15,35,.4))!important;
+  backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5)}
+/* Cloche unique : section « Sites web » sous le raccourci CRM */
+.pj-bell-section{padding:8px 14px 4px;font-size:.74rem;font-weight:700;color:var(--an-muted,#64748b)}
+.pj-bell-extra small{color:var(--an-accent);font-weight:700}

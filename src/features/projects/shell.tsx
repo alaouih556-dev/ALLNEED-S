@@ -52,7 +52,10 @@ export function Timeline({ events }: { events: WebsiteEvent[] }) {
 type Notice = { id: string; type: string; title: string; message: string; readAt: string | null; createdAt: string; meta?: { requestId?: string } }
 
 /** Notifications des sites web, enregistrées côté serveur pour le compte connecté. */
-export function ProjectBell() {
+/** Raccourci vers une autre boîte de notifications (ex. le CRM), fusionné dans la même cloche. */
+export type ExtraNotices = { label: string; unread: number; to: string }
+
+export function ProjectBell({ extra }: { extra?: ExtraNotices } = {}) {
   const auth = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -75,8 +78,15 @@ export function ProjectBell() {
     return () => window.clearInterval(timer)
   }, [load, pathname])
 
-  if (!enabled) return null
-  const unread = items.filter((item) => !item.readAt).length
+  const extraLink = extra ? (
+    <Link to={extra.to as never} className="an-icon-btn relative" aria-label={`Notifications${extra.unread ? ` (${extra.unread} non lues)` : ''}`}>
+      <Bell size={17} />
+      {extra.unread ? <span className="crm-bell-count">{extra.unread > 99 ? '99+' : extra.unread}</span> : null}
+    </Link>
+  ) : null
+  // Sans outil Sites web : seule l'autre boîte existe, la cloche y mène directement.
+  if (!enabled) return extraLink
+  const unread = items.filter((item) => !item.readAt).length + (extra?.unread ?? 0)
   const base = tools?.websiteAdmin ? '/admin/sites-web' : tools?.developer ? '/developpeur/sites-web' : '/sites-web'
 
   const openNotice = async (item: Notice) => {
@@ -90,15 +100,23 @@ export function ProjectBell() {
 
   return (
     <div className="pj-bell relative">
-      <button type="button" className="an-icon-btn relative" aria-label="Notifications des sites web" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="an-icon-btn relative" aria-label={`Notifications${unread ? ` (${unread} non lues)` : ''}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Bell size={17} />
-        {unread ? <span className="crm-bell-count">{unread > 9 ? '9+' : unread}</span> : null}
+        {unread ? <span className="crm-bell-count">{unread > 99 ? '99+' : unread}</span> : null}
       </button>
       {open ? (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="pj-bell-menu" role="menu">
             <p className="pj-bell-title">Notifications</p>
+            {extra ? (
+              <Link to={extra.to as never} role="menuitem" className={cn('pj-bell-item pj-bell-extra', extra.unread > 0 && 'is-unread')} onClick={() => setOpen(false)}>
+                <strong>{extra.label}</strong>
+                <span>{extra.unread ? `${extra.unread} notification${extra.unread > 1 ? 's' : ''} non lue${extra.unread > 1 ? 's' : ''}` : 'Tout est lu'}</span>
+                <small>Ouvrir</small>
+              </Link>
+            ) : null}
+            {extra && items.length ? <p className="pj-bell-section">Sites web</p> : null}
             {items.length ? items.map((item) => (
               <button key={item.id} type="button" role="menuitem" className={cn('pj-bell-item', !item.readAt && 'is-unread')} onClick={() => void openNotice(item)}>
                 <strong>{item.title}</strong>

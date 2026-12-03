@@ -151,20 +151,20 @@ function buildClientNav(
 }
 
 
-function buildConciergeNav(salesAccess = false): NavItem[] {
+/** Account Manager : d'abord le travail du jour, puis le suivi des clients étape par étape, puis le reste. */
+function buildConciergeNav(): NavItem[] {
   return [
-    { group: 'Organisation', label: 'Mon équipe', to: '/organisation' as any, icon: <Network className="h-4 w-4" /> },
-    { group: 'Portefeuille', label: 'Mon portefeuille', to: '/account-manager' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
-    { group: 'Portefeuille', label: 'Entreprises suivies', to: '/account-manager/entreprises' as any, icon: <Building2 className="h-4 w-4" /> },
-    { group: 'Suivi', label: 'Besoins', to: '/account-manager/besoins' as any, icon: <Inbox className="h-4 w-4" /> },
-    { group: 'Suivi', label: 'Diagnostics', to: '/account-manager/diagnostics' as any, icon: <Gauge className="h-4 w-4" /> },
-    { group: 'Suivi', label: 'Missions', to: '/account-manager/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
-    { group: 'Développement client', label: 'Offres complémentaires', to: '/account-manager/suivi-commercial' as any, icon: <BarChart3 className="h-4 w-4" /> },
-    { group: 'Coordination', label: 'Prestataires', to: '/account-manager/prestataires' as any, icon: <Network className="h-4 w-4" /> },
-    { group: 'Coordination', label: 'Rendez-vous', to: '/account-manager/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" /> },
-    { group: 'Coordination', label: 'Documents', to: '/account-manager/documents' as any, icon: <FileText className="h-4 w-4" /> },
-    { group: 'Coordination', label: 'Messages', to: '/account-manager/messages' as any, icon: <MessageSquare className="h-4 w-4" /> },
-    ...(salesAccess ? [{ group: 'Développement client', label: 'Sales Presentation', to: '/sales-presentation' as any, icon: <Presentation className="h-4 w-4" /> }] : []),
+    { group: 'Mon travail', label: 'Accueil', to: '/account-manager' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
+    { group: 'Mon travail', label: 'Mes entreprises', to: '/account-manager/entreprises' as any, icon: <Building2 className="h-4 w-4" /> },
+    { group: 'Mon travail', label: 'Rendez-vous', to: '/account-manager/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" /> },
+    { group: 'Mon travail', label: 'Messages', to: '/account-manager/messages' as any, icon: <MessageSquare className="h-4 w-4" /> },
+    { group: 'Suivi des clients', label: 'Diagnostics', to: '/account-manager/diagnostics' as any, icon: <Gauge className="h-4 w-4" /> },
+    { group: 'Suivi des clients', label: 'Propositions', to: '/account-manager/suivi-commercial' as any, icon: <BarChart3 className="h-4 w-4" /> },
+    { group: 'Suivi des clients', label: 'Missions', to: '/account-manager/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
+    { group: 'Suivi des clients', label: 'Besoins', to: '/account-manager/besoins' as any, icon: <Inbox className="h-4 w-4" /> },
+    { group: 'Suivi des clients', label: 'Documents', to: '/account-manager/documents' as any, icon: <FileText className="h-4 w-4" /> },
+    { group: 'Autres', label: 'Prestataires', to: '/account-manager/prestataires' as any, icon: <Network className="h-4 w-4" /> },
+    { group: 'Autres', label: 'Mon équipe', to: '/organisation' as any, icon: <UsersRound className="h-4 w-4" /> },
   ]
 }
 
@@ -218,7 +218,6 @@ function buildAdminNav(): NavItem[] {
     { group: 'Commercial', label: 'Besoins', to: '/admin/besoins', icon: <Inbox className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Missions', to: '/admin/missions', icon: <Briefcase className="h-4 w-4" /> },
     { group: 'Équipe', label: 'Account Managers', to: '/admin/account-managers' as any, icon: <UserRoundCog className="h-4 w-4" /> },
-    { group: 'Équipe', label: 'Accès commerciaux', to: '/admin/commerciaux' as any, icon: <BadgeCheck className="h-4 w-4" /> },
     { group: 'Équipe', label: 'Grille STARTER', to: '/admin/grille', icon: <ClipboardList className="h-4 w-4" /> },
     { group: PREVIEW_GROUP, label: 'Pipeline', to: '/admin/pipeline', icon: <BarChart3 className="h-4 w-4" /> },
     { group: PREVIEW_GROUP, label: 'Relances', to: '/admin/relances', icon: <Bell className="h-4 w-4" /> },
@@ -335,7 +334,7 @@ export function AppShell({
   const clientOrg = auth.status === 'authenticated' ? auth.user?.organization : state.orgs.find((org) => org.id === user.orgId)
   const modules = clientModules(auth.user?.organization ?? null)
   const saasAccess = orgSaasActive(auth.user?.organization ?? null)
-  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav(canAccessSalesPresentation(auth.user)) : buildClientNav(modules, unread, pendingDocs, saasAccess), auth.user)
+  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : buildClientNav(modules, unread, pendingDocs, saasAccess), auth.user)
   const current = [...nav].sort((a, b) => String(b.to).length - String(a.to).length).find((item) => {
     const to = String(item.to).replace(/\/$/, '')
     return pathname === to || pathname === `${to}/` || (to.split('/').length > 2 && pathname.startsWith(`${to}/`))
@@ -445,14 +444,8 @@ export function AppShell({
               <kbd className="hidden md:inline">Ctrl K</kbd>
             </button>
 
-            {variant === 'crm' ? (
-              <Link to={'/crm/notifications' as any} className="an-icon-btn relative" aria-label={`Notifications${crm?.me?.unread ? ` (${crm.me.unread} non lues)` : ''}`}>
-                <Bell size={17} />
-                {crm?.me?.unread ? <span className="crm-bell-count">{crm.me.unread > 99 ? '99+' : crm.me.unread}</span> : null}
-              </Link>
-            ) : null}
-
-            <ProjectBell />
+            {/* Une seule cloche : CRM et Sites web y sont réunis */}
+            <ProjectBell extra={variant === 'crm' ? { label: 'Notifications CRM', unread: crm?.me?.unread ?? 0, to: '/crm/notifications' } : undefined} />
 
             {variant === 'client' && modules.messages ? (
               <Link to="/app/messages" className="an-icon-btn relative" aria-label="Messages">
@@ -547,7 +540,7 @@ function SidebarContent({
         {!collapsed ? (
           <div className="an-side-user">
             <Avatar name={user.name} size="sm" />
-            <div className="min-w-0 flex-1"><b className="truncate">{user.name}</b><small className="truncate">{user.roleLabel}</small></div>
+            <div className="min-w-0 flex-1" title={`${user.name} · ${user.roleLabel}`}><b className="truncate">{user.name}</b><small className="truncate">{user.roleLabel}</small></div>
             <button type="button" onClick={onLogout} className="an-side-icon" title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button>
           </div>
         ) : (

@@ -21,7 +21,6 @@ const ASSIGNABLE_ROLES = ['admin', 'staff', 'concierge', 'agent', 'crm', 'sales'
 const INTERNAL_ROLES = new Set(['staff', 'concierge', 'agent', 'crm'])
 const CLIENT_ROLES = new Set(['dirigeant', 'manager', 'collaborateur'])
 const CRM_FIELD_ROLES = new Set(['agent', 'crm'])
-const SALES_TOGGLE_ROLES = new Set(['staff', 'concierge'])
 /** Équipes compatibles avec chaque rôle : le rôle détermine les outils réellement ouverts. */
 const TEAMS_BY_ROLE = {
   staff: ['dev-ai', 'community', 'design', 'strategies'],
@@ -58,7 +57,7 @@ function cleanPosition(role, input) {
   return { level, departmentId: department.id, teamId, strategyManager }
 }
 
-export function createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, salesPermission, ownerPermissions, moduleKeys, defaultModules }) {
+export function createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, ownerPermissions, moduleKeys, defaultModules }) {
   const view = (user, actor) => {
     const position = positionOf(user)
     const org = CLIENT_ROLES.has(user.role) ? db.orgs.find((item) => (user.orgIds || []).includes(item.id)) : null
@@ -142,7 +141,7 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
     const crmPermissions = 'crmPermissions' in body ? cleanList(body.crmPermissions, AGENT_PERMISSIONS, 'permissions CRM') : undefined
     if (orgPermissions !== undefined && !INTERNAL_ROLES.has(role)) throw httpError(400, 'permissions réservées à l’équipe interne')
     if (crmPermissions !== undefined && !CRM_FIELD_ROLES.has(role)) throw httpError(400, 'permissions CRM réservées aux comptes CRM')
-    if ('salesPresentation' in body && !SALES_TOGGLE_ROLES.has(role)) throw httpError(400, 'cet accès dépend du rôle')
+    if ('salesPresentation' in body) throw httpError(400, 'la présentation commerciale est réservée aux administrateurs')
     let companyModules = null
     if (body.companyModules !== undefined) {
       if (!organizationId || typeof body.companyModules !== 'object' || Array.isArray(body.companyModules)) throw httpError(400, 'modules invalides')
@@ -170,10 +169,6 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
     else if (orgPermissions) target.orgPermissions = orgPermissions
     if (crmPermissions === null) delete target.crm.permissions
     else if (crmPermissions) target.crm.permissions = crmPermissions
-    if (typeof body.salesPresentation === 'boolean') {
-      const others = (target.permissions || []).filter((item) => item !== salesPermission)
-      target.permissions = body.salesPresentation ? [...others, salesPermission] : others
-    }
     target.active = active
     if (target.status) target.status = active ? 'active' : 'inactive'
     if (companyModules) {

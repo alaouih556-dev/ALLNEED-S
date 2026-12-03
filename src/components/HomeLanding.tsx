@@ -55,7 +55,7 @@ const POURQUOI = [
 ]
 
 const STATS = [
-  { value: '0 €', label: 'Gratuit', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
+  { value: '0 DH', label: 'Gratuit', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
   { value: '30 min', label: 'Un rendez-vous', detail: 'Le temps d’analyser les enjeux d’organisation de votre structure.' },
   { value: '3', label: 'Priorités', detail: 'Vous repartez avec trois priorités et des pistes d’action adaptées.' },
   { value: '0', label: 'Engagement', detail: 'Vous décidez librement de poursuivre ou non après le diagnostic.' },

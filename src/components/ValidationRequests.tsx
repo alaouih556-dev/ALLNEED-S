@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react'
-import { Alert, Badge, Button, Card, Input } from '@/components/ui'
+import { Alert, Badge, Button, Input } from '@/components/ui'
 import { apiRequest } from '@/lib/accompagnement'
 import { longDate } from '@/lib/format'
 
@@ -68,16 +68,25 @@ export function ValidationRequests() {
     }
   }
 
+  const TYPE_LABEL: Record<string, string> = { offer: 'Offre d’accompagnement', needs: 'Abonnement Besoins', saas: 'Accès logiciel (SaaS)' }
+  const STATUS_LABEL: Record<string, string> = { pending: 'En attente', en_attente_validation: 'En attente' }
+
   return (
-    <section className="mt-6" aria-labelledby="validation-requests-title">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-[.14em] text-brand-700">Activation contrôlée</p><h2 id="validation-requests-title" className="mt-1 text-xl font-bold text-ink-950">Demandes à valider</h2><p className="mt-1 text-xs text-ink-500">Offres, abonnements Besoins et accès SaaS en attente d’une décision explicite.</p></div>
-        <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>Actualiser</Button>
+    <section className="am-block" aria-labelledby="validation-requests-title">
+      <div className="am-title-row">
+        <h2 id="validation-requests-title" className="am-title">Demandes à valider</h2>
+        <button type="button" className="am-inline-btn" onClick={() => void load()} disabled={loading}>Actualiser</button>
       </div>
+      <p className="am-sub">Un client a demandé une offre ou un abonnement. Rien n’est activé tant que vous n’avez pas validé.</p>
       {error ? <Alert tone="danger" className="mb-4">{error}</Alert> : null}
-      {loading ? <Card className="p-5 text-sm text-ink-500">Chargement des demandes…</Card> : null}
-      {!loading && requests.length === 0 ? <Card className="p-5"><div className="flex items-center gap-3"><CheckCircle2 className="text-emerald-600" size={20}/><div><p className="font-semibold text-ink-900">Aucune demande en attente</p><p className="text-xs text-ink-500">Les nouvelles demandes apparaîtront ici.</p></div></div></Card> : null}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {loading ? <p className="am-sub">Chargement…</p> : null}
+      {!loading && requests.length === 0 ? (
+        <div className="am-done">
+          <span className="am-done-ic"><CheckCircle2 size={22} /></span>
+          <div><p className="am-done-title">Aucune demande en attente</p><p className="am-done-text">Les nouvelles demandes apparaîtront ici.</p></div>
+        </div>
+      ) : null}
+      <ul className="am-items am-items-2">
         {requests.map((request, index) => {
           const id = String(request.id ?? request.requestId ?? index)
           const type = String(request.type ?? request.requestType ?? request.kind ?? 'demande')
@@ -86,14 +95,41 @@ export function ValidationRequests() {
           const planName = request.planName ?? request.offerName ?? request.name ?? 'Formule non renseignée'
           const numericPrice = Number(request.price)
           const date = request.requestedAt ?? request.createdAt
-          return <Card key={key} className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-ink-950">{orgName}</p><p className="mt-1 text-sm text-ink-700">{planName}</p></div><Badge tone="warning">{request.status ? request.status.replaceAll('_', ' ') : 'En attente'}</Badge></div>
-            <div className="mt-4 grid grid-cols-2 gap-3 text-xs"><div><span className="text-ink-500">Type</span><p className="font-semibold text-ink-800">{type.replaceAll('_', ' ')}</p></div><div><span className="text-ink-500">Prix</span><p className="font-semibold text-ink-800">{Number.isFinite(numericPrice) ? `${numericPrice.toLocaleString('fr-FR')} MAD` : 'Non renseigné'}</p></div><div className="col-span-2 flex items-center gap-1 text-ink-500"><Clock3 size={13}/>{date ? longDate(date) : 'Date non renseignée'}</div></div>
-            <Input className="mt-4" value={reasons[key] ?? ''} onChange={(event) => setReasons((current) => ({ ...current, [key]: event.target.value }))} placeholder="Motif du refus (facultatif)" aria-label={`Motif du refus pour ${orgName}`}/>
-            <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => void decide(request, 'approve')} disabled={busy === key}><CheckCircle2 size={14}/>Valider et activer</Button><Button size="sm" variant="danger" onClick={() => void decide(request, 'refuse')} disabled={busy === key}><XCircle size={14}/>Refuser</Button></div>
-          </Card>
+          const refusing = reasons[key] !== undefined
+          return (
+            <li key={key} className="am-item">
+              <div className="am-item-head">
+                <div className="am-item-id">
+                  <span className="am-item-org">{TYPE_LABEL[type] ?? type.replaceAll('_', ' ')}</span>
+                  <h3 className="am-item-title">{orgName}</h3>
+                  <p className="am-item-text">Formule demandée : <strong>{planName}</strong></p>
+                </div>
+                <Badge tone="warning">{STATUS_LABEL[request.status ?? ''] ?? (request.status ? request.status.replaceAll('_', ' ') : 'En attente')}</Badge>
+              </div>
+              <dl className="am-item-facts am-item-facts-2">
+                <div><dt>Prix</dt><dd>{Number.isFinite(numericPrice) && request.price !== undefined && request.price !== '' ? `${numericPrice.toLocaleString('fr-FR')} MAD` : 'Non renseigné'}</dd></div>
+                <div><dt>Demandé le</dt><dd className="inline-flex items-center gap-1"><Clock3 size={13} />{date ? longDate(date) : 'Date inconnue'}</dd></div>
+              </dl>
+              {refusing ? (
+                <Input value={reasons[key]} onChange={(event) => setReasons((current) => ({ ...current, [key]: event.target.value }))} placeholder="Pourquoi refusez-vous ? (facultatif, le client le verra)" aria-label={`Motif du refus pour ${orgName}`} autoFocus />
+              ) : null}
+              <div className="am-item-foot">
+                {refusing ? (
+                  <>
+                    <Button size="sm" variant="danger" onClick={() => void decide(request, 'refuse')} disabled={busy === key}><XCircle size={14} />Confirmer le refus</Button>
+                    <Button size="sm" variant="outline" onClick={() => setReasons((current) => { const next = { ...current }; delete next[key]; return next })} disabled={busy === key}>Annuler</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" onClick={() => void decide(request, 'approve')} disabled={busy === key}><CheckCircle2 size={14} />Valider et activer</Button>
+                    <Button size="sm" variant="outline" onClick={() => setReasons((current) => ({ ...current, [key]: '' }))} disabled={busy === key}>Refuser</Button>
+                  </>
+                )}
+              </div>
+            </li>
+          )
         })}
-      </div>
+      </ul>
     </section>
   )
 }

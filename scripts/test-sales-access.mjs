@@ -79,15 +79,13 @@ try {
   assert(!('passwordHash' in x.data.user), 'aucune empreinte de mot de passe dans la réponse')
   const sales = x.cookie
 
-  /* 3. Ce que le compte commercial peut et ne peut pas faire */
+  /* 3. La présentation est réservée aux administrateurs : le compte commercial n'ouvre plus rien */
   x = await req('/api/sales/presentation', { cookie: sales })
-  assert(x.status === 200 && Array.isArray(x.data.sections) && x.data.sections.length === 8, 'commercial : présentation accessible (8 sections)')
+  assert(x.status === 403, 'commercial : présentation refusée (réservée aux administrateurs)')
   for (const path of ['/api/admin/orgs', '/api/admin/registrations', '/api/admin/sales-access', '/api/needs', '/api/diagnostics', '/api/notifications', '/api/admin/account-managers', '/api/staff/requests']) {
     x = await req(path, { cookie: sales })
     assert(x.status === 403, `commercial : ${path} refusé (403)`)
   }
-  x = await req('/api/admin/sales-access/conc', { method: 'PATCH', cookie: sales, body: { enabled: true } })
-  assert(x.status === 403, 'commercial : ne peut pas accorder d’accès')
   x = await req('/api/me/profile', { method: 'PATCH', cookie: sales, body: { name: 'Pirate' } })
   assert(x.status === 403, 'commercial : profil partagé verrouillé')
   x = await req('/api/me', { cookie: sales })
@@ -96,44 +94,21 @@ try {
   /* 4. Administrateur */
   const admin = (await login('admin@test.ma', pw.admin)).cookie
   x = await req('/api/sales/presentation', { cookie: admin })
-  assert(x.status === 200, 'admin : présentation accessible')
-  x = await req('/api/admin/sales-access', { cookie: admin })
-  assert(x.status === 200 && x.data.accounts.length === 1 && x.data.accounts[0].email === SALES_EMAIL && !('passwordHash' in x.data.accounts[0]), 'admin : liste des comptes commerciaux (sans empreinte)')
+  assert(x.status === 200 && Array.isArray(x.data.sections) && x.data.sections.length === 8, 'admin : présentation accessible (8 sections)')
   x = await req('/api/admin/orgs', { cookie: admin })
   assert(x.status === 200, 'admin : accès existants inchangés')
 
-  /* 5. Autres rôles refusés, sauf permission accordée */
-  const anon = await req('/api/sales/presentation')
-  assert(anon.status === 401, 'anonyme : 401')
+  /* 5. Tous les autres rôles refusés, et plus aucun accès ne peut être accordé */
+  assert((await req('/api/sales/presentation')).status === 401, 'anonyme : 401')
   const owner = (await login('owner@test.ma', pw.owner)).cookie
   assert((await req('/api/sales/presentation', { cookie: owner })).status === 403, 'client (dirigeant) : 403')
-  assert((await req('/api/admin/sales-access/owner', { method: 'PATCH', cookie: admin, body: { enabled: true } })).status === 400, 'un client ne peut pas recevoir l’accès commercial')
   const conc = (await login('concierge@test.ma', pw.concierge)).cookie
-  assert((await req('/api/sales/presentation', { cookie: conc })).status === 403, 'concierge sans permission : 403')
-  x = await req('/api/admin/sales-access/conc', { method: 'PATCH', cookie: admin, body: { enabled: true } })
-  assert(x.status === 200 && x.data.salesAccess === true, 'admin : accès accordé au concierge')
-  assert((await req('/api/sales/presentation', { cookie: conc })).status === 200, 'concierge autorisé : 200')
-  assert((await req('/api/account-manager/orgs', { cookie: conc })).status === 200, 'concierge autorisé : son espace reste accessible')
-  await req('/api/admin/sales-access/conc', { method: 'PATCH', cookie: admin, body: { enabled: false } })
-  assert((await req('/api/sales/presentation', { cookie: conc })).status === 403, 'admin : accès retiré au concierge')
-
-  /* 6. Désactivation du compte commercial */
-  await req(`/api/admin/sales-access/${created.id}`, { method: 'PATCH', cookie: admin, body: { enabled: false } })
-  assert((await req('/api/sales/presentation', { cookie: sales })).status === 401, 'compte désactivé : session coupée')
-  assert((await login(SALES_EMAIL, salesPassword2)).status === 401, 'compte désactivé : connexion refusée')
-  await req(`/api/admin/sales-access/${created.id}`, { method: 'PATCH', cookie: admin, body: { enabled: true } })
-  assert((await login(SALES_EMAIL, salesPassword2)).status === 200, 'compte réactivé : connexion possible')
-
-  /* 7. Invitation d'un nouveau commercial */
-  x = await req('/api/admin/sales-access/invite', { method: 'POST', cookie: admin, body: { name: 'Vendeur Test', email: 'vendeur@test.ma' } })
-  assert(x.status === 201 && x.data.delivery?.setupUrl, 'admin : invitation commerciale créée')
-  const token = new URL(x.data.delivery.setupUrl).searchParams.get('token')
-  assert((await req(`/api/auth/invitation?token=${token}`)).data.organization === 'ALLNEEDS', 'invitation : rattachée à ALLNEEDS')
-  assert((await req('/api/auth/setup-password', { method: 'POST', body: { token, password: 'VendeurPassword!2026' } })).status === 200, 'invitation : mot de passe créé')
-  x = await login('vendeur@test.ma', 'VendeurPassword!2026')
-  assert(x.status === 200 && x.data.user.role === 'sales', 'invitation : nouveau compte sales opérationnel')
-  assert((await req('/api/admin/orgs', { cookie: x.cookie })).status === 403, 'invitation : nouveau compte sans accès admin')
-  assert((await req('/api/admin/sales-access/invite', { method: 'POST', cookie: admin, body: { name: 'X', email: SALES_EMAIL } })).status === 409, 'invitation : pas de doublon d’e-mail')
+  assert((await req('/api/sales/presentation', { cookie: conc })).status === 403, 'concierge : 403')
+  assert((await req('/api/admin/sales-access', { cookie: admin })).status === 410, 'admin : gestion des accès commerciaux supprimée (410)')
+  assert((await req('/api/admin/sales-access/conc', { method: 'PATCH', cookie: admin, body: { enabled: true } })).status === 410, 'admin : impossible d’accorder l’accès à un concierge (410)')
+  assert((await req('/api/sales/presentation', { cookie: conc })).status === 403, 'concierge : toujours refusé après la tentative')
+  assert((await req('/api/admin/sales-access/invite', { method: 'POST', cookie: admin, body: { name: 'Vendeur Test', email: 'vendeur@test.ma' } })).status === 410, 'admin : plus d’invitation commerciale (410)')
+  assert((await req('/api/admin/sales-access/conc', { method: 'PATCH', cookie: sales, body: { enabled: true } })).status === 403, 'commercial : ne peut rien accorder')
   await stop()
 
   /* 8. Le seed ne rétrograde jamais un administrateur */

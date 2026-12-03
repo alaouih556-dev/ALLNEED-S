@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Building2, CalendarClock, CheckCircle2, CircleAlert, ClipboardCheck, Clock3, ListTodo } from 'lucide-react'
-import { LoadingRows, MiniStat, Panel, StatGrid } from '@/components/admin-kit'
+import { ArrowRight, Building2, CalendarClock, ClipboardCheck } from 'lucide-react'
+import { LoadingRows, Panel } from '@/components/admin-kit'
 import { ConciergeGuard, ConciergeHeading, ScopedEmpty } from '@/features/account-manager/ScopedSection'
-import { Alert, Badge, Button, Card, Select } from '@/components/ui'
+import { Alert, Badge, Button, Select } from '@/components/ui'
 import { useApiResource } from '@/lib/useApiResource'
 import {
   MISSION_STATUS_META,
@@ -23,11 +23,11 @@ function ConciergeMissions() {
 
   return (
     <ConciergeGuard>
-      <div className="space-y-5">
+      <div className="am-home space-y-5">
         <ConciergeHeading
           eyebrow="Suivi"
           title="Missions"
-          description="Les missions des entreprises qui vous sont attribuées : statut, priorité, échéance et retours client."
+          description="Le travail en cours avec vos clients. Changez le statut d’une mission quand elle avance."
           actions={<Link to={'/account-manager/rendez-vous' as any}><Button size="sm" variant="outline"><CalendarClock size={14} />Organiser un point client</Button></Link>}
         />
         {loading ? <Panel><LoadingRows /></Panel> : null}
@@ -72,81 +72,69 @@ function MissionsBoard({ missions, onRefresh }: { missions: Mission[]; onRefresh
 
   return (
     <>
-      <StatGrid>
-        <MiniStat icon={<ClipboardCheck size={18} />} tone="indigo" label="Actives" value={counts.total - counts.terminee} hint={`${counts.total} au total`} active={filter === 'actives'} onClick={() => setFilter('actives')} />
-        <MiniStat icon={<ListTodo size={18} />} tone="sky" label="À faire" value={counts.a_faire} active={filter === 'a_faire'} onClick={() => setFilter('a_faire')} />
-        <MiniStat icon={<Clock3 size={18} />} tone="teal" label="En cours" value={counts.en_cours} active={filter === 'en_cours'} onClick={() => setFilter('en_cours')} />
-        <MiniStat icon={<CircleAlert size={18} />} tone="amber" label="En attente client" value={counts.a_valider_client} hint="Décision du client attendue" active={filter === 'a_valider_client'} onClick={() => setFilter('a_valider_client')} />
-      </StatGrid>
-      <div className="mb-4 flex justify-end"><button type="button" className={`cg-filter-chip ${filter === 'terminee' ? 'is-active' : ''}`} onClick={() => setFilter(filter === 'terminee' ? 'actives' : 'terminee')}><CheckCircle2 size={14} />Terminées ({counts.terminee})</button></div>
+      <div className="am-filters">
+        <div className="am-chips" role="group" aria-label="Filtrer les missions">
+          {([['actives', 'En cours et à venir', counts.total - counts.terminee], ['a_faire', 'À faire', counts.a_faire], ['en_cours', 'En cours', counts.en_cours], ['a_valider_client', 'Le client doit répondre', counts.a_valider_client], ['terminee', 'Terminées', counts.terminee]] as const).map(([key, label, n]) => (
+            <button key={key} type="button" className="am-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label} <b>{n}</b></button>
+          ))}
+        </div>
+      </div>
 
       {actionError ? <Alert tone="danger" className="mb-4">{actionError}</Alert> : null}
 
-      {visible.length === 0 ? <ScopedEmpty icon={<ClipboardCheck size={20} />} title="Aucune mission pour ce filtre" description="Les missions apparaissent ici dès qu’une entreprise de votre portefeuille accepte une offre." /> : null}
+      {visible.length === 0 ? <ScopedEmpty icon={<ClipboardCheck size={20} />} title="Aucune mission pour ce filtre" description="Une mission apparaît ici quand un client accepte une offre." /> : null}
 
-      <div className="concierge-mission-list">
+      <ul className="am-items">
         {visible.map((mission) => {
           const status = MISSION_STATUS_META[mission.status]
+          const waiting = mission.status === 'a_valider_client'
           return (
-            <Card key={mission.id} className={`Account Manager-mission-card ${mission.status === 'a_valider_client' ? 'is-blocked' : ''}`}>
-              <header>
-                <div>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500"><Building2 size={14} /> {mission.orgName || 'Entreprise'}</span>
-                  <h3>{mission.title}</h3>
-                  <small>{mission.offerCode} · {mission.description}</small>
+            <li key={mission.id} className={`am-item${waiting ? ' is-waiting' : ''}`}>
+              <div className="am-item-head">
+                <div className="am-item-id">
+                  <span className="am-item-org"><Building2 size={13} aria-hidden />{mission.orgName || 'Entreprise'}{mission.offerCode ? ` · ${mission.offerCode}` : ''}</span>
+                  <h3 className="am-item-title">{mission.title}</h3>
+                  {mission.description ? <p className="am-item-text">{mission.description}</p> : null}
                 </div>
                 <Badge tone={status.tone}>{status.label}</Badge>
-              </header>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div><p className="text-[0.68rem] font-semibold uppercase tracking-wider text-ink-500">Priorité</p><p className="text-sm text-ink-900">{MISSION_PRIORITY_LABELS[mission.priority] ?? mission.priority}</p></div>
-                <div><p className="text-[0.68rem] font-semibold uppercase tracking-wider text-ink-500">Échéance</p><p className="text-sm text-ink-900">{mission.dueDate ? longDate(mission.dueDate) : 'À définir'}</p></div>
-                <div><p className="text-[0.68rem] font-semibold uppercase tracking-wider text-ink-500">Livrables</p><p className="text-sm text-ink-900">{mission.deliverables.length} élément(s)</p></div>
               </div>
 
-              {mission.instructions ? (
-                <div className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-600"><strong className="text-ink-800">Instructions : </strong>{mission.instructions}</div>
-              ) : null}
-              {mission.instructionsResponse ? (
-                <div className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800"><strong>Réponse client : </strong>{mission.instructionsResponse}</div>
-              ) : null}
-              {mission.clientFeedback ? (
-                <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"><strong>Retour client : </strong>{mission.clientFeedback}</div>
-              ) : null}
+              <dl className="am-item-facts">
+                <div><dt>Priorité</dt><dd>{MISSION_PRIORITY_LABELS[mission.priority] ?? mission.priority}</dd></div>
+                <div><dt>Échéance</dt><dd>{mission.dueDate ? longDate(mission.dueDate) : 'À définir'}</dd></div>
+                <div><dt>Livrables</dt><dd>{mission.deliverables.length ? `${mission.deliverables.length}` : 'Aucun'}</dd></div>
+              </dl>
 
-              <div className="concierge-mission-footer">
-                <div className="flex flex-wrap items-center gap-2">
-                  {mission.status === 'a_valider_client' ? <span className="text-xs font-semibold text-amber-700">Décision attendue du client · statut en lecture seule</span> : <><span className="text-xs text-ink-500">Statut opérationnel</span>
-                  <Select
-                    value={mission.status}
-                    disabled={busy === mission.id}
-                    onChange={(e) => void changeStatus(mission, e.target.value as MissionStatus)}
-                    className="w-48"
-                  >
-                    {(['a_faire', 'en_cours', 'a_valider_client', ...(mission.status === 'validee_client' ? ['validee_client', 'terminee'] as MissionStatus[] : [])] as MissionStatus[]).map((value) => (
-                      <option key={value} value={value}>{MISSION_STATUS_META[value].label}</option>
-                    ))}
-                  </Select></>}
-                </div>
-                <div>
-                  <Link to={'/account-manager/entreprises/$id' as any} params={{ id: mission.orgId } as any}><Button size="sm" variant="outline">Ouvrir le suivi client</Button></Link>
-                </div>
-              </div>
+              {mission.instructions ? <p className="am-item-note"><strong>Instructions : </strong>{mission.instructions}</p> : null}
+              {mission.instructionsResponse ? <p className="am-item-note is-info"><strong>Réponse du client : </strong>{mission.instructionsResponse}</p> : null}
+              {mission.clientFeedback ? <p className="am-item-note is-warn"><strong>Retour du client : </strong>{mission.clientFeedback}</p> : null}
 
               {mission.deliverables.length ? (
-                <details className="concierge-mission-details">
-                  <summary>Voir les livrables <span>{mission.deliverables.length} éléments</span></summary>
-                  <div>
-                    {mission.deliverables.map((item) => (
-                      <article key={item}><strong>{item}</strong></article>
-                    ))}
-                  </div>
+                <details className="am-item-more">
+                  <summary>Voir les livrables ({mission.deliverables.length})</summary>
+                  <ul>{mission.deliverables.map((item) => <li key={item}>{item}</li>)}</ul>
                 </details>
               ) : null}
-            </Card>
+
+              <div className="am-item-foot">
+                {waiting ? (
+                  <span className="am-item-wait">Le client doit répondre avant que la mission continue.</span>
+                ) : (
+                  <label className="am-item-status">
+                    <span>Où en est cette mission ?</span>
+                    <Select value={mission.status} disabled={busy === mission.id} onChange={(e) => void changeStatus(mission, e.target.value as MissionStatus)}>
+                      {(['a_faire', 'en_cours', 'a_valider_client', ...(mission.status === 'validee_client' ? ['validee_client', 'terminee'] as MissionStatus[] : [])] as MissionStatus[]).map((value) => (
+                        <option key={value} value={value}>{MISSION_STATUS_META[value].label}</option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                <Link to="/account-manager/entreprises/$id" params={{ id: mission.orgId }} className="am-item-link">Voir l’entreprise<ArrowRight size={15} /></Link>
+              </div>
+            </li>
           )
         })}
-      </div>
+      </ul>
     </>
   )
 }

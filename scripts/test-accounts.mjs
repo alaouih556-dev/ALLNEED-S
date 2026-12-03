@@ -102,14 +102,12 @@ try {
   await patch('agent', { crmPermissions: null })
   await expect(200, 'agent', 'GET', '/api/crm/contacts')
 
-  // Sales Presentation
+  // Sales Presentation : réservée aux administrateurs, aucun accès ne peut être accordé
   await expect(403, 'dev', 'GET', '/api/sales/presentation')
-  await patch('dev', { salesPresentation: true })
-  await expect(200, 'dev', 'GET', '/api/sales/presentation')
-  await patch('dev', { salesPresentation: false })
+  await patch('dev', { salesPresentation: true }, 400)
   await expect(403, 'dev', 'GET', '/api/sales/presentation')
-  await patch('am', { salesPresentation: true })
-  await expect(200, 'am', 'GET', '/api/sales/presentation')
+  await patch('am', { salesPresentation: true }, 400)
+  await expect(403, 'am', 'GET', '/api/sales/presentation')
 
   // Modules d'une entreprise
   await patch('owner', { companyModules: { documents: true, inconnu: true } }, 400)

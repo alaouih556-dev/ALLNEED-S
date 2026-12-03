@@ -36,7 +36,6 @@ type Payload = { accounts: Account[]; catalog: Catalog; organizations: Array<{ i
 const INTERNAL = new Set(['staff', 'concierge', 'agent', 'crm'])
 const CLIENT = new Set(['dirigeant', 'manager', 'collaborateur'])
 const CRM_FIELD = new Set(['agent', 'crm'])
-const SALES_TOGGLE = new Set(['staff', 'concierge'])
 const ROLE_TONE: Record<string, Tone> = { admin: 'violet', staff: 'brand', concierge: 'info', agent: 'info', crm: 'info', sales: 'warning', dirigeant: 'success', manager: 'success', collaborateur: 'success' }
 const GROUPS = [
   { id: 'all', label: 'Tous' },
@@ -129,7 +128,6 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
   const [crmPermissions, setCrmPermissions] = useState(account.access.crmPermissions)
   const [crmTouched, setCrmTouched] = useState(false)
   const [crmReset, setCrmReset] = useState(false)
-  const [sales, setSales] = useState(account.access.salesPresentation)
   const [modules, setModules] = useState(account.organization?.modules ?? {})
   const [modulesTouched, setModulesTouched] = useState(false)
   const [error, setError] = useState('')
@@ -173,7 +171,6 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
       else if (crmTouched) body.crmPermissions = crmPermissions
       if (modulesTouched) body.companyModules = modules
     }
-    if (SALES_TOGGLE.has(role) && sales !== account.access.salesPresentation) body.salesPresentation = sales
     setSaving(true)
     try {
       await orgApi(`/accounts/${account.id}`, { method: 'PATCH', body })
@@ -229,7 +226,7 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
         <h3 className="ac-heading">Ce que ce compte peut voir</h3>
         {roleChanged ? <Alert tone="info">Le nouveau rôle reçoit ses accès par défaut. Enregistrez, puis rouvrez ce compte pour les personnaliser.</Alert> : null}
         {role === 'admin' ? <Alert tone="success" icon={<CheckCircle2 size={16} />}>Accès complet à toute l’application.</Alert> : null}
-        {role === 'sales' ? <Alert tone="info">Accès limité à la Sales Presentation.</Alert> : null}
+        {role === 'sales' ? <Alert tone="warning">Ce rôle n’ouvre plus aucun espace : la Sales Presentation est réservée aux administrateurs.</Alert> : null}
 
         {!roleChanged && internal ? (
           <Section title="Espace Organisation" text="Toujours limité à son service ou à son équipe." action={account.access.orgCustom || orgTouched ? <button type="button" className="ac-reset" onClick={() => { setOrgReset(true); setOrgTouched(false); setOrgPermissions(account.access.orgPermissions) }}>Revenir au niveau</button> : <Badge tone="neutral">Selon le niveau</Badge>}>
@@ -246,8 +243,6 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
         ) : null}
         {internal && managerCrm ? <Alert tone="info" icon={<KeyRound size={16} />}>Ce niveau administre le CRM commercial.</Alert> : null}
 
-        {SALES_TOGGLE.has(role) ? <div className="ac-active"><Checkbox label="Sales Presentation" description="Ouvrir la présentation commerciale." checked={sales} onChange={(event) => setSales(event.target.checked)} /></div> : null}
-        {role === 'crm' ? <Alert tone="info">Ce rôle inclut la Sales Presentation.</Alert> : null}
 
         {!roleChanged && client && account.organization && organizationId === account.organization.id ? (
           <Section title={`Modules de ${account.organization.name}`} text="Attention : ce réglage s’applique à tous les comptes de cette entreprise.">

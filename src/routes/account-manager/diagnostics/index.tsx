@@ -1,12 +1,13 @@
 import { isSectorActive } from '@/lib/active-sectors'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight, BadgeCheck, ClipboardList, EyeOff, FileSearch, RefreshCw } from 'lucide-react'
-import { EmptyBox, HowItWorks, Initial, LoadingRows, MiniStat, Panel, Rows, StatGrid } from '@/components/admin-kit'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
+import { LoadingRows } from '@/components/admin-kit'
 import { ConciergeHeading } from '@/features/account-manager/ScopedSection'
 import { useSubmittedDiagnostics } from '@/features/parcours/useDiagnosticRecord'
 import { PACKS, type SectorKey } from '@/features/health360/packs'
 import { diagnosticStaffStatusLabel } from '@/lib/diagnostic-status'
-import { Alert, Badge, Button } from '@/components/ui'
+import { Alert, Badge } from '@/components/ui'
 
 export const Route = createFileRoute('/account-manager/diagnostics/')({ component: ConciergeDiagnostics })
 
@@ -14,85 +15,85 @@ function sectorKey(sector?: string): SectorKey {
   return sector === 'sante' || sector === 'enseignement' || sector === 'tourisme' ? sector : 'sante'
 }
 
-function companyName(record: { orgId: string; orgName?: string; conciergeRequest?: { company?: string } | null }) {
-  return record.conciergeRequest?.company || record.orgName || record.orgId
-}
-
 function contactLine(record: { conciergeRequest?: { contact?: string; phone?: string; city?: string } | null }) {
   const request = record.conciergeRequest
-  return [request?.contact, request?.city, request?.phone].filter(Boolean).join(' · ')
+  return [request?.contact, request?.city].filter(Boolean).join(', ')
 }
+
+const frDate = (value?: string | null) => (value ? new Date(value).toLocaleDateString('fr-FR') : '')
 
 function ConciergeDiagnostics() {
   const { records: allRecords, loading, error, refresh } = useSubmittedDiagnostics()
+  const [names, setNames] = useState<Record<string, string>>({})
+  useEffect(() => {
+    // Noms des entreprises, au cas où le diagnostic ne les contient pas.
+    fetch('/api/account-manager/orgs', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((orgs: Array<{ id: string; name: string }>) => setNames(Object.fromEntries(orgs.map((o) => [o.id, o.name]))))
+      .catch(() => {})
+  }, [])
+  const companyName = (record: { orgId: string; orgName?: string; conciergeRequest?: { company?: string } | null }) =>
+    record.conciergeRequest?.company || record.orgName || names[record.orgId] || 'Entreprise'
   const records = allRecords.filter((item) => !item.sector || isSectorActive(item.sector))
   const toAnalyse = records.filter((item) => item.status !== 'restitue')
   const published = records.filter((item) => item.status === 'restitue')
 
   return (
-    <div>
+    <div className="am-home">
       <ConciergeHeading
         eyebrow="Suivi"
         title="Diagnostics"
-        description="Lisez les diagnostics envoyés par vos entreprises, préparez vos conclusions puis publiez la restitution. Rien n’est publié automatiquement."
-        actions={<Button size="sm" variant="outline" onClick={() => void refresh()}><RefreshCw size={14} />Actualiser</Button>}
+        description={loading ? 'Chargement…' : toAnalyse.length ? `${toAnalyse.length} diagnostic${toAnalyse.length > 1 ? 's' : ''} à lire. Ouvrez-le, lisez les réponses, puis publiez le bilan.` : 'Aucun diagnostic à lire. Le client ne voit le bilan que lorsque vous le publiez.'}
       />
 
-      <HowItWorks steps={['Le client envoie son diagnostic', 'Vous l’analysez', 'Vous publiez la restitution']} />
+      {error ? <Alert tone="warning" title="Diagnostics indisponibles" className="mb-5">{error} <button type="button" className="am-inline-btn" onClick={() => void refresh()}>Réessayer</button></Alert> : null}
 
-      <StatGrid>
-        <MiniStat icon={<FileSearch size={18} />} tone="amber" label="À analyser" value={loading ? '–' : toAnalyse.length} hint="À lire puis restituer" />
-        <MiniStat icon={<BadgeCheck size={18} />} tone="emerald" label="Restitutions publiées" value={loading ? '–' : published.length} hint="Visibles par le client" />
-        <MiniStat icon={<ClipboardList size={18} />} tone="indigo" label="Total" value={loading ? '–' : records.length} hint="Diagnostics du portefeuille" />
-        <MiniStat icon={<EyeOff size={18} />} tone="slate" label="Masquées au client" value={loading ? '–' : published.filter((r) => r.restitutionVisible === false).length} />
-      </StatGrid>
+      <section className="am-block" aria-labelledby="diag-read">
+        <h2 id="diag-read" className="am-title">À lire <span className="am-count">{loading ? '–' : toAnalyse.length}</span></h2>
+        <p className="am-sub">Le client a répondu aux questions. Lisez ses réponses, puis publiez le bilan.</p>
+        {loading && !records.length ? <LoadingRows /> : null}
+        {!loading && !toAnalyse.length ? (
+          <div className="am-done">
+            <span className="am-done-ic"><Check size={22} /></span>
+            <div><p className="am-done-title">Rien à lire</p><p className="am-done-text">Quand un client envoie ses réponses, elles apparaissent ici.</p></div>
+          </div>
+        ) : null}
+        <ul className="am-orgs">
+          {toAnalyse.map((record) => (
+            <li key={record.id}>
+              <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="am-org am-org-2">
+                <span className="am-org-id">
+                  <span className="am-org-name">{companyName(record)}</span>
+                  <span className="am-org-city">{[PACKS[sectorKey(record.sector)].label, contactLine(record), `envoyé le ${frDate(record.createdAt)}`].filter(Boolean).join(', ')}</span>
+                </span>
+                <span className="am-todo-btn">Lire<ArrowRight size={16} /></span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      {error ? (
-        <Alert tone="warning" title="Diagnostics indisponibles" className="mb-5">
-          {error} · Vérifiez que l’API est démarrée, puis rechargez.
-        </Alert>
-      ) : null}
-
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Panel title="À analyser" description="Diagnostics soumis, en attente de votre lecture." action={<Badge tone={toAnalyse.length ? 'warning' : 'success'}>{toAnalyse.length}</Badge>}>
-          {loading && !records.length ? <LoadingRows /> : null}
-          {!loading && !toAnalyse.length ? <EmptyBox icon={<FileSearch size={20} />} title="Aucun diagnostic en attente" text="Dès qu’un client soumet son questionnaire, il apparaît ici pour analyse." /> : null}
-          <Rows>
-            {toAnalyse.map((record) => (
-              <li key={record.id}>
-                <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="cg-org-row">
-                  <Initial name={companyName(record)} tone="amber" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink-950">{companyName(record)}</span>
-                    <span className="block truncate text-xs text-ink-500">{contactLine(record) ? `${contactLine(record)} · ` : ''}{PACKS[sectorKey(record.sector)].label} · envoyé le {new Date(record.createdAt).toLocaleDateString('fr-FR')}</span>
-                  </span>
-                  <Badge tone={record.status === 'soumis' ? 'info' : 'warning'}>{diagnosticStaffStatusLabel(record.status)}</Badge>
-                  <span className="cg-task-cta">Analyser<ArrowRight size={14} /></span>
-                </Link>
-              </li>
-            ))}
-          </Rows>
-        </Panel>
-
-        <Panel title="Restitutions publiées" description="Validées par l’équipe et visibles dans l’espace client." action={<Badge tone="success">{published.length}</Badge>}>
-          {!loading && !published.length ? <EmptyBox icon={<BadgeCheck size={20} />} title="Aucune restitution publiée" text="Une restitution n’apparaît ici qu’après votre validation explicite." /> : null}
-          <Rows>
-            {published.map((record) => (
-              <li key={record.id}>
-                <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="cg-org-row">
-                  <Initial name={companyName(record)} tone="emerald" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink-950">{companyName(record)}</span>
-                    <span className="block truncate text-xs text-ink-500">{PACKS[sectorKey(record.sector)].label} · {record.publishedAt ? `publiée le ${new Date(record.publishedAt).toLocaleDateString('fr-FR')}` : 'publiée'}</span>
-                  </span>
-                  {record.restitutionVisible === false ? <Badge tone="neutral">Masquée au client</Badge> : <Badge tone="success">Publiée</Badge>}
-                  <ArrowUpRight size={15} className="text-ink-300" />
-                </Link>
-              </li>
-            ))}
-          </Rows>
-        </Panel>
-      </div>
+      <section className="am-block" aria-labelledby="diag-done">
+        <h2 id="diag-done" className="am-title">Bilans publiés <span className="am-count">{loading ? '–' : published.length}</span></h2>
+        <p className="am-sub">Le client peut les voir dans son espace.</p>
+        {!loading && !published.length ? <p className="am-sub">Aucun bilan publié pour l’instant.</p> : null}
+        <ul className="am-orgs">
+          {published.map((record) => (
+            <li key={record.id}>
+              <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="am-org am-org-2">
+                <span className="am-org-id">
+                  <span className="am-org-name">{companyName(record)}</span>
+                  <span className="am-org-city">{PACKS[sectorKey(record.sector)].label}{record.publishedAt ? `, publié le ${frDate(record.publishedAt)}` : ''}</span>
+                </span>
+                <span className="am-org-badges">
+                  {record.restitutionVisible === false ? <Badge tone="neutral">Caché au client</Badge> : <Badge tone="success">Visible par le client</Badge>}
+                  <span className="am-org-open">Ouvrir<ArrowRight size={15} /></span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

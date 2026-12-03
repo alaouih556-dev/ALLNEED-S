@@ -1,31 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import {
-  ArrowRight,
-  Briefcase,
-  Building2,
-  CalendarClock,
-  CheckCircle2,
-  ClipboardCheck,
-  FileSearch,
-  FileText,
-  Gauge,
-  Inbox,
-  MapPin,
-  MessageSquare,
-  Plus,
-  Presentation,
-  RefreshCcw,
-  Send,
-  Sparkles,
-} from 'lucide-react'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { ArrowRight, BellRing, Building2, CalendarClock, Check, FileSearch, MapPin, Plus, Send } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
-import { Alert, Badge, Button } from '@/components/ui'
-import { EmptyBox, Initial, LoadingRows, MiniStat, Panel, Rows, StatGrid, toneClass, type KitTone } from '@/components/admin-kit'
-import { canAccessSalesPresentation, useAuth } from '@/features/auth/AuthContext'
+import { Alert, Button } from '@/components/ui'
+import { LoadingRows } from '@/components/admin-kit'
+import { useAuth } from '@/features/auth/AuthContext'
 import { ValidationRequests } from '@/components/ValidationRequests'
+import { JourneyTrack, STEPS, isAppointmentPending, progressOf, type StepNumber } from '@/features/account-manager/journey'
 
-export const Route = createFileRoute('/account-manager/')({ component: ConciergeDashboard })
+export const Route = createFileRoute('/account-manager/')({ component: AccountManagerHome })
 
 type Org = {
   id: string
@@ -37,35 +20,22 @@ type Org = {
   restitutionPublished?: boolean
   offerStatus?: string | null
   missionsCount?: number
-  needsCount?: number
 }
 type Registration = { id: string; orgId?: string; orgName?: string; name?: string; appointmentDate?: string; appointmentSlot?: string; appointmentStatus?: string; status?: string }
-type Task = { id: string; tone: KitTone; icon: React.ReactNode; title: string; detail: string; to: string; params?: Record<string, string>; cta: string }
-
-const DIAG_TO_ANALYSE = new Set(['soumis', 'en_analyse', 'pret_a_valider'])
-
-/** Étape du parcours client, lisible en un coup d’œil. */
-function orgStage(org: Org): { label: string; tone: 'neutral' | 'info' | 'warning' | 'success' } {
-  if (org.offerStatus === 'acceptee' || (org.missionsCount ?? 0) > 0) return { label: 'Accompagnement en cours', tone: 'success' }
-  if (org.offerStatus) return { label: 'Offre en discussion', tone: 'info' }
-  if (org.restitutionPublished) return { label: 'Restitution publiée', tone: 'success' }
-  if (org.diagnosticStatus && DIAG_TO_ANALYSE.has(org.diagnosticStatus)) return { label: 'Diagnostic à analyser', tone: 'warning' }
-  if (org.diagnosticStatus) return { label: 'Diagnostic en cours', tone: 'info' }
-  return { label: 'Diagnostic non envoyé', tone: 'neutral' }
-}
+type Todo = { id: string; icon: React.ReactNode; title: string; why: string; to: string; params?: Record<string, string>; button: string }
 
 function greeting() {
   const h = new Date().getHours()
-  return h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir'
+  return h < 18 ? 'Bonjour' : 'Bonsoir'
 }
 
-function ConciergeDashboard() {
+function AccountManagerHome() {
   const auth = useAuth()
-  const navigate = useNavigate()
   const [orgs, setOrgs] = useState<Org[]>([])
   const [registrations, setRegistrations] = useState<Registration[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [stepFilter, setStepFilter] = useState<StepNumber | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -90,146 +60,149 @@ function ConciergeDashboard() {
     if (auth.status === 'authenticated' && auth.user?.role === 'concierge') void load()
   }, [auth.status, auth.user?.id, auth.user?.role, load])
 
-  const firstName = (auth.user?.name || '').split(' ')[0] || 'Account Manager'
-  const salesAccess = canAccessSalesPresentation(auth.user)
-
-  const stats = useMemo(() => {
-    const toAnalyse = orgs.filter((o) => o.diagnosticStatus && DIAG_TO_ANALYSE.has(o.diagnosticStatus))
-    const published = orgs.filter((o) => o.restitutionPublished)
-    const missions = orgs.reduce((n, o) => n + (o.missionsCount ?? 0), 0)
-    const needs = orgs.reduce((n, o) => n + (o.needsCount ?? 0), 0)
-    const slots = registrations.filter((r) => r.appointmentStatus !== 'valide' && r.status !== 'refusee')
-    return { toAnalyse, published, missions, needs, slots }
+  const firstName = (auth.user?.name || '').split(' ')[0] || ''
+  const progress = useMemo(() => {
+    const pending = new Set(registrations.filter((r) => r.orgId && isAppointmentPending(r)).map((r) => r.orgId))
+    return new Map(orgs.map((org) => [org.id, progressOf({ ...org, appointmentPending: pending.has(org.id) })]))
   }, [orgs, registrations])
 
-  const tasks = useMemo<Task[]>(() => {
-    const list: Task[] = []
-    for (const o of stats.toAnalyse) list.push({ id: `d-${o.id}`, tone: 'amber', icon: <FileSearch size={16} />, title: `Analyser le diagnostic de ${o.name}`, detail: 'Lire les réponses, préparer la restitution puis la publier.', to: '/account-manager/diagnostics', cta: 'Analyser' })
-    for (const r of stats.slots) list.push({ id: `s-${r.id}`, tone: 'sky', icon: <CalendarClock size={16} />, title: `Confirmer le créneau de ${r.orgName || r.name || 'l’entreprise'}`, detail: [r.appointmentDate, r.appointmentSlot].filter(Boolean).join(' · ') || 'Créneau demandé à confirmer avec le client.', to: r.orgId ? '/account-manager/entreprises/$id' : '/account-manager/entreprises', params: r.orgId ? { id: r.orgId } : undefined, cta: 'Confirmer' })
-    for (const o of orgs) if (o.restitutionPublished && !o.offerStatus) list.push({ id: `o-${o.id}`, tone: 'teal', icon: <Send size={16} />, title: `Proposer la suite à ${o.name}`, detail: 'La restitution est publiée : présenter l’offre adaptée aux priorités.', to: '/account-manager/suivi-commercial', cta: 'Préparer' })
-    for (const o of orgs) if (!o.diagnosticStatus) list.push({ id: `n-${o.id}`, tone: 'slate', icon: <ClipboardCheck size={16} />, title: `Relancer ${o.name} pour son diagnostic`, detail: 'Le questionnaire n’a pas encore été envoyé par le client.', to: '/account-manager/entreprises/$id', params: { id: o.id }, cta: 'Ouvrir' })
-    return list.slice(0, 6)
-  }, [orgs, stats])
+  /** La liste « À faire », dans l'ordre où il vaut mieux s'en occuper. */
+  const todos = useMemo<Todo[]>(() => {
+    const list: Todo[] = []
+    for (const r of registrations) {
+      if (!isAppointmentPending(r)) continue
+      const when = [r.appointmentDate, r.appointmentSlot].filter(Boolean).join(', ')
+      list.push({ id: `s-${r.id}`, icon: <CalendarClock size={20} />, title: `Confirmer le rendez-vous de ${r.orgName || r.name || 'l’entreprise'}`, why: when ? `Le client a demandé : ${when}.` : 'Le client attend votre confirmation.', to: r.orgId ? '/account-manager/entreprises/$id' : '/account-manager/rendez-vous', params: r.orgId ? { id: r.orgId } : undefined, button: 'Confirmer' })
+    }
+    for (const org of orgs) {
+      const p = progress.get(org.id)!
+      if (!p.yourTurn) continue
+      if (p.next === 'read') list.push({ id: `d-${org.id}`, icon: <FileSearch size={20} />, title: `Lire le diagnostic de ${org.name}`, why: 'Le client a répondu. Lisez ses réponses puis publiez le bilan.', to: '/account-manager/diagnostics', button: 'Lire' })
+      if (p.next === 'approve') list.push({ id: `v-${org.id}`, icon: <Check size={20} />, title: `Valider l’offre choisie par ${org.name}`, why: 'Le client a choisi une offre. Validez-la pour lancer l’accompagnement.', to: '/account-manager/suivi-commercial', button: 'Valider' })
+      else if (p.next === 'propose') list.push({ id: `o-${org.id}`, icon: <Send size={20} />, title: `Proposer la suite à ${org.name}`, why: org.offerStatus ? 'La dernière proposition n’a pas abouti. Proposez autre chose.' : 'Le bilan est publié. Proposez l’offre qui répond à ses priorités.', to: '/account-manager/suivi-commercial', button: 'Proposer' })
+    }
+    for (const org of orgs) {
+      const p = progress.get(org.id)!
+      if (p.next === 'remind') list.push({ id: `n-${org.id}`, icon: <BellRing size={20} />, title: `Rappeler à ${org.name} de commencer son diagnostic`, why: 'Le client n’a pas encore commencé à répondre.', to: '/account-manager/entreprises/$id', params: { id: org.id }, button: 'Ouvrir' })
+    }
+    return list
+  }, [orgs, registrations, progress])
 
-  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const visibleTodos = todos.slice(0, 5)
+  const countByStep = (n: StepNumber) => orgs.filter((org) => progress.get(org.id)!.step === n).length
+  const shownOrgs = stepFilter ? orgs.filter((org) => progress.get(org.id)!.step === stepFilter) : orgs
+
+  const summary = loading
+    ? 'Un instant, nous préparons votre journée…'
+    : !orgs.length
+      ? 'Vous n’avez encore aucune entreprise. Commencez par en ajouter une.'
+      : todos.length
+        ? `Vous avez ${todos.length} chose${todos.length > 1 ? 's' : ''} à faire. Commencez par la première.`
+        : 'Tout est fait pour aujourd’hui.'
 
   return (
-    <div>
+    <div className="am-home">
       <PageHeader
-        eyebrow={today.charAt(0).toUpperCase() + today.slice(1)}
-        title={`${greeting()}, ${firstName}`}
-        description={
-          loading
-            ? 'Chargement de votre portefeuille…'
-            : tasks.length
-              ? `Vous avez ${tasks.length} action${tasks.length > 1 ? 's' : ''} à mener sur ${orgs.length} entreprise${orgs.length > 1 ? 's' : ''} suivie${orgs.length > 1 ? 's' : ''}.`
-              : orgs.length
-                ? 'Tout est à jour dans votre portefeuille. Beau travail.'
-                : 'Votre portefeuille est vide pour le moment : ajoutez une entreprise ou demandez une affectation à l’administrateur.'
-        }
+        title={firstName ? `${greeting()} ${firstName}` : greeting()}
+        description={summary}
         actions={
-          <>
-            <Link to="/account-manager/entreprises/nouvelle"><Button size="sm"><Plus size={14} />Ajouter une entreprise</Button></Link>
-            {salesAccess ? <Link to={'/sales-presentation' as any}><Button size="sm" variant="outline"><Presentation size={14} />Sales Presentation</Button></Link> : null}
-            <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCcw size={14} />Actualiser</Button>
-          </>
+<Link to="/account-manager/entreprises/nouvelle"><Button size="sm"><Plus size={14} />Ajouter une entreprise</Button></Link>
         }
       />
 
-      {error ? <Alert tone="danger" className="mb-5">{error}</Alert> : null}
+      {error ? <Alert tone="danger" className="mb-5">{error} <button type="button" className="am-inline-btn" onClick={() => void load()}>Réessayer</button></Alert> : null}
 
-      <StatGrid>
-        <MiniStat icon={<Building2 size={18} />} tone="indigo" label="Entreprises suivies" value={loading ? '–' : orgs.length} hint={`${stats.published.length} restitution(s) publiée(s)`} onClick={() => void navigate({ to: '/account-manager/entreprises' as any })} />
-        <MiniStat icon={<Gauge size={18} />} tone="amber" label="Diagnostics à analyser" value={loading ? '–' : stats.toAnalyse.length} hint="À lire puis restituer" onClick={() => void navigate({ to: '/account-manager/diagnostics' as any })} />
-        <MiniStat icon={<Inbox size={18} />} tone="sky" label="Besoins clients" value={loading ? '–' : stats.needs} hint="Dans votre portefeuille" onClick={() => void navigate({ to: '/account-manager/besoins' as any })} />
-        <MiniStat icon={<Briefcase size={18} />} tone="emerald" label="Missions" value={loading ? '–' : stats.missions} hint="Engagées après une offre" onClick={() => void navigate({ to: '/account-manager/missions' as any })} />
-      </StatGrid>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Panel title="À faire maintenant" description="Les actions les plus utiles, dans l’ordre conseillé." action={tasks.length ? <Badge tone="warning">{tasks.length}</Badge> : <Badge tone="success">À jour</Badge>}>
-          {loading ? <LoadingRows /> : null}
-          {!loading && !tasks.length ? (
-            <EmptyBox icon={<CheckCircle2 size={20} />} title="Rien d’urgent" text="Les diagnostics à analyser, créneaux à confirmer et relances apparaîtront ici." />
-          ) : null}
-          <Rows>
-            {tasks.map((t) => (
-              <li key={t.id}>
-                <Link to={t.to as any} params={t.params as any} className="cg-task">
-                  <span className={`cg-task-icon ${toneClass(t.tone)}`}>{t.icon}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-ink-950 sm:truncate">{t.title}</span>
-                    <span className="block text-xs text-ink-500 sm:truncate">{t.detail}</span>
-                  </span>
-                  <span className="cg-task-cta">{t.cta}<ArrowRight size={14} /></span>
-                </Link>
-              </li>
-            ))}
-          </Rows>
-        </Panel>
-
-        <Panel title="Raccourcis" description="Vos outils de suivi au quotidien.">
-          <div className="grid gap-2 p-4">
-            {[
-              { to: '/account-manager/diagnostics', icon: <Gauge size={16} />, tone: 'amber', label: 'Diagnostics', text: 'Analyser et restituer' },
-              { to: '/account-manager/besoins', icon: <Inbox size={16} />, tone: 'sky', label: 'Besoins', text: 'Faire avancer les demandes' },
-              { to: '/account-manager/rendez-vous', icon: <CalendarClock size={16} />, tone: 'teal', label: 'Rendez-vous', text: 'Préparer les échanges' },
-              { to: '/account-manager/documents', icon: <FileText size={16} />, tone: 'emerald', label: 'Documents', text: 'Pièces des entreprises' },
-              { to: '/account-manager/messages', icon: <MessageSquare size={16} />, tone: 'indigo', label: 'Messages', text: 'Répondre aux clients' },
-            ].map((q) => (
-              <Link key={q.to} to={q.to as any} className="cg-shortcut">
-                <span className={`cg-task-icon ${toneClass(q.tone as KitTone)}`}>{q.icon}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-ink-950">{q.label}</span>
-                  <span className="block truncate text-xs text-ink-500">{q.text}</span>
-                </span>
-                <ArrowRight size={14} className="text-ink-300" />
-              </Link>
-            ))}
+      <section className="am-block" aria-labelledby="am-todo-title">
+        <h2 id="am-todo-title" className="am-title">À faire maintenant</h2>
+        {loading ? <LoadingRows /> : null}
+        {!loading && !visibleTodos.length ? (
+          <div className="am-done">
+            <span className="am-done-ic"><Check size={22} /></span>
+            <div>
+              <p className="am-done-title">Rien à faire pour le moment</p>
+              <p className="am-done-text">{orgs.length ? 'Quand un client avance, la prochaine action apparaîtra ici.' : 'Ajoutez votre première entreprise pour commencer.'}</p>
+            </div>
           </div>
-        </Panel>
-      </div>
+        ) : null}
+        <ol className="am-todos">
+          {visibleTodos.map((todo, index) => (
+            <li key={todo.id}>
+              <Link to={todo.to as any} params={todo.params as any} className={`am-todo${index === 0 ? ' is-first' : ''}`}>
+                <span className="am-todo-n" aria-hidden>{index + 1}</span>
+                <span className="am-todo-ic" aria-hidden>{todo.icon}</span>
+                <span className="am-todo-copy">
+                  <span className="am-todo-title">{todo.title}</span>
+                  <span className="am-todo-why">{todo.why}</span>
+                </span>
+                <span className="am-todo-btn">{todo.button}<ArrowRight size={16} /></span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+        {todos.length > visibleTodos.length ? <p className="am-more">{todos.length - visibleTodos.length > 1 ? `${todos.length - visibleTodos.length} autres ensuite. Elles apparaîtront ici une fois celles-ci terminées.` : '1 autre ensuite. Elle apparaîtra ici une fois celles-ci terminées.'}</p> : null}
+      </section>
 
-      <Panel
-        className="mt-5"
-        title="Votre portefeuille"
-        description="Les entreprises qui vous sont attribuées et l’étape où elles en sont."
-        action={<Link to="/account-manager/entreprises" className="cg-link">Tout voir<ArrowRight size={14} /></Link>}
-      >
+      <section className="am-block" aria-labelledby="am-steps-title">
+        <h2 id="am-steps-title" className="am-title">Le parcours d’un client</h2>
+        <p className="am-sub">Chaque entreprise passe par ces 4 étapes. Touchez une étape pour voir les entreprises qui y sont.</p>
+        <div className="am-steps" role="group" aria-label="Filtrer les entreprises par étape">
+          {STEPS.map((s) => (
+            <button key={s.n} type="button" className="am-step" aria-pressed={stepFilter === s.n} onClick={() => setStepFilter(stepFilter === s.n ? null : s.n)}>
+              <span className="am-step-top">
+                <span className="am-step-n">{s.n}</span>
+                <span className="am-step-ic" aria-hidden>{s.icon}</span>
+                <span className="am-step-count">{loading ? '–' : countByStep(s.n)}</span>
+              </span>
+              <span className="am-step-title">{s.title}</span>
+              <span className="am-step-text">{s.text}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="am-block" aria-labelledby="am-orgs-title">
+        <div className="am-title-row">
+          <h2 id="am-orgs-title" className="am-title">{stepFilter ? `Étape ${stepFilter} : ${STEPS[stepFilter - 1].title}` : 'Mes entreprises'}</h2>
+          {stepFilter ? <button type="button" className="am-inline-btn" onClick={() => setStepFilter(null)}>Voir toutes les entreprises</button> : <Link to="/account-manager/entreprises" className="am-inline-btn">Tout voir</Link>}
+        </div>
         {loading ? <LoadingRows /> : null}
         {!loading && !orgs.length ? (
-          <EmptyBox
-            icon={<Building2 size={20} />}
-            title="Aucune entreprise attribuée"
-            text="L’administrateur ALLNEEDS peut vous en attribuer, ou vous pouvez ajouter une nouvelle relation client."
-            action={<Link to="/account-manager/entreprises/nouvelle"><Button size="sm"><Plus size={14} />Ajouter une entreprise</Button></Link>}
-          />
+          <div className="am-done">
+            <span className="am-done-ic"><Building2 size={22} /></span>
+            <div>
+              <p className="am-done-title">Aucune entreprise pour l’instant</p>
+              <p className="am-done-text">Ajoutez une entreprise, ou demandez à l’administrateur de vous en confier une.</p>
+            </div>
+            <Link to="/account-manager/entreprises/nouvelle" className="am-done-action"><Button size="sm"><Plus size={14} />Ajouter une entreprise</Button></Link>
+          </div>
         ) : null}
-        <Rows>
-          {orgs.slice(0, 8).map((org) => {
-            const stage = orgStage(org)
+        {!loading && orgs.length > 0 && !shownOrgs.length ? <p className="am-sub">Aucune entreprise à cette étape.</p> : null}
+        <ul className="am-orgs">
+          {shownOrgs.slice(0, 12).map((org) => {
+            const p = progress.get(org.id)!
             return (
               <li key={org.id}>
-                <Link to={'/account-manager/entreprises/$id' as any} params={{ id: org.id } as any} className="cg-org-row">
-                  <Initial name={org.name} tone="indigo" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-ink-950 sm:truncate">{org.name}</span>
-                    <span className="flex items-center gap-1 text-xs text-ink-500 sm:truncate"><MapPin size={12} />{org.city || 'Ville non renseignée'}{org.contactName ? ` · ${org.contactName}` : ''}</span>
+                <Link to={'/account-manager/entreprises/$id' as any} params={{ id: org.id } as any} className="am-org">
+                  <span className="am-org-id">
+                    <span className="am-org-name">{org.name}</span>
+                    <span className="am-org-city"><MapPin size={12} aria-hidden />{org.city || 'Ville non renseignée'}</span>
                   </span>
-                  <span className="hidden text-xs text-ink-500 md:block">{org.needsCount ?? 0} besoin(s) · {org.missionsCount ?? 0} mission(s)</span>
-                  <Badge tone={stage.tone}>{stage.label}</Badge>
-                  <ArrowRight size={15} className="text-ink-300" />
+                  <span className="am-org-progress">
+                    <JourneyTrack step={p.step} />
+                    <span className={`am-org-status${p.yourTurn ? ' is-you' : ''}`}>Étape {p.step} · {p.status}</span>
+                  </span>
+                  <span className="am-org-open">Ouvrir<ArrowRight size={15} /></span>
                 </Link>
               </li>
             )
           })}
-        </Rows>
-      </Panel>
+        </ul>
+        {shownOrgs.length > 12 ? <Link to="/account-manager/entreprises" className="am-inline-btn am-more">Voir les {shownOrgs.length} entreprises</Link> : null}
+      </section>
 
-      <div className="mt-5">
+      <div className="mt-6">
         <ValidationRequests />
       </div>
-
-      <p className="mt-6 flex items-center gap-1.5 text-xs text-ink-400"><Sparkles size={12} />Données réelles de votre portefeuille · seules les entreprises qui vous sont attribuées sont visibles.</p>
     </div>
   )
 }

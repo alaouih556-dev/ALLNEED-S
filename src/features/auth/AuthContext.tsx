@@ -43,17 +43,10 @@ export function workspacePathForRole(role?: string | null): '/organisation' | '/
   return null
 }
 
-/** Permission accordée par un administrateur à un concierge pour ouvrir la présentation commerciale. */
-export const SALES_PERMISSION = 'sales_presentation'
-
-/**
- * Accès à la présentation commerciale : administrateurs, comptes `sales`,
- * et concierges ayant reçu la permission. Le serveur applique la même règle.
- */
+/** Accès à la présentation commerciale : administrateurs uniquement. Le serveur applique la même règle. */
 export function canAccessSalesPresentation(user?: Pick<AuthUser, 'role' | 'permissions' | 'active'> | null) {
   if (!user || user.active === false) return false
-  if (user.role === 'admin' || user.role === 'sales' || user.role === 'crm') return true
-  return ['concierge', 'staff'].includes(user.role) && (user.permissions ?? []).includes(SALES_PERMISSION)
+  return user.role === 'admin'
 }
 
 async function readError(response: Response) {

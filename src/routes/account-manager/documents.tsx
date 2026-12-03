@@ -34,8 +34,8 @@ function ConciergeDocuments() {
     <ConciergeGuard>
       <ConciergeHeading
         eyebrow="Documents"
-        title="Documents du portefeuille"
-        description="Pièces disponibles pour vos entreprises, uniquement celles qui vous sont affectées."
+        title="Documents"
+        description="Les fichiers de vos entreprises. Choisissez une entreprise pour voir ou ajouter ses documents."
       />
       <div>
         {orgs.length > 1 ? (

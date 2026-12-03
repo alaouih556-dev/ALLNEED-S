@@ -47,7 +47,6 @@ import { Route as AccountManagerSuiviCommercialRouteImport } from './routes/acco
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAbonnementsRouteImport } from './routes/admin/abonnements'
 import { Route as AdminAccountManagersRouteImport } from './routes/admin/account-managers'
-import { Route as AdminCommerciauxRouteImport } from './routes/admin/commerciaux'
 import { Route as AdminDiagnosticsAutoRouteImport } from './routes/admin/diagnostics-auto'
 import { Route as AdminGrilleRouteImport } from './routes/admin/grille'
 import { Route as AdminInscriptionsRouteImport } from './routes/admin/inscriptions'
@@ -334,11 +333,6 @@ const AdminAbonnementsRoute = AdminAbonnementsRouteImport.update({
 const AdminAccountManagersRoute = AdminAccountManagersRouteImport.update({
   id: '/account-managers',
   path: '/account-managers',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminCommerciauxRoute = AdminCommerciauxRouteImport.update({
-  id: '/commerciaux',
-  path: '/commerciaux',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminDiagnosticsAutoRoute = AdminDiagnosticsAutoRouteImport.update({
@@ -853,7 +847,6 @@ export interface FileRoutesByFullPath {
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
-  '/admin/commerciaux': typeof AdminCommerciauxRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
   '/admin/grille': typeof AdminGrilleRoute
   '/admin/inscriptions': typeof AdminInscriptionsRoute
@@ -976,7 +969,6 @@ export interface FileRoutesByTo {
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
-  '/admin/commerciaux': typeof AdminCommerciauxRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
   '/admin/grille': typeof AdminGrilleRoute
   '/admin/inscriptions': typeof AdminInscriptionsRoute
@@ -1111,7 +1103,6 @@ export interface FileRoutesById {
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
-  '/admin/commerciaux': typeof AdminCommerciauxRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
   '/admin/grille': typeof AdminGrilleRoute
   '/admin/inscriptions': typeof AdminInscriptionsRoute
@@ -1247,7 +1238,6 @@ export interface FileRouteTypes {
     | '/account-manager/suivi-commercial'
     | '/admin/abonnements'
     | '/admin/account-managers'
-    | '/admin/commerciaux'
     | '/admin/diagnostics-auto'
     | '/admin/grille'
     | '/admin/inscriptions'
@@ -1370,7 +1360,6 @@ export interface FileRouteTypes {
     | '/account-manager/suivi-commercial'
     | '/admin/abonnements'
     | '/admin/account-managers'
-    | '/admin/commerciaux'
     | '/admin/diagnostics-auto'
     | '/admin/grille'
     | '/admin/inscriptions'
@@ -1504,7 +1493,6 @@ export interface FileRouteTypes {
     | '/account-manager/suivi-commercial'
     | '/admin/abonnements'
     | '/admin/account-managers'
-    | '/admin/commerciaux'
     | '/admin/diagnostics-auto'
     | '/admin/grille'
     | '/admin/inscriptions'
@@ -1888,13 +1876,6 @@ declare module '@tanstack/react-router' {
       path: '/account-managers'
       fullPath: '/admin/account-managers'
       preLoaderRoute: typeof AdminAccountManagersRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/commerciaux': {
-      id: '/admin/commerciaux'
-      path: '/commerciaux'
-      fullPath: '/admin/commerciaux'
-      preLoaderRoute: typeof AdminCommerciauxRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/diagnostics-auto': {
@@ -2640,7 +2621,6 @@ const AccountManagerRouteWithChildren = AccountManagerRoute._addFileChildren(
 interface AdminRouteChildren {
   AdminAbonnementsRoute: typeof AdminAbonnementsRoute
   AdminAccountManagersRoute: typeof AdminAccountManagersRoute
-  AdminCommerciauxRoute: typeof AdminCommerciauxRoute
   AdminDiagnosticsAutoRoute: typeof AdminDiagnosticsAutoRoute
   AdminGrilleRoute: typeof AdminGrilleRoute
   AdminInscriptionsRoute: typeof AdminInscriptionsRoute
@@ -2665,7 +2645,6 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAbonnementsRoute: AdminAbonnementsRoute,
   AdminAccountManagersRoute: AdminAccountManagersRoute,
-  AdminCommerciauxRoute: AdminCommerciauxRoute,
   AdminDiagnosticsAutoRoute: AdminDiagnosticsAutoRoute,
   AdminGrilleRoute: AdminGrilleRoute,
   AdminInscriptionsRoute: AdminInscriptionsRoute,

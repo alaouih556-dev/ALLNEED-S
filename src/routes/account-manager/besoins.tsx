@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, CheckCircle2, CircleAlert, Clock3, FileCheck2, Handshake, Search } from 'lucide-react'
-import { MiniStat, StatGrid } from '@/components/admin-kit'
+import { ArrowRight, CheckCircle2 } from 'lucide-react'
+import { SearchBox } from '@/components/admin-kit'
 import { ConciergeGuard, ConciergeHeading, OrgIdentity, ScopedEmpty } from '@/features/account-manager/ScopedSection'
 import { conciergeScope, useDemo } from '@/store/store'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useOperationalNeeds } from '@/features/operations/useOperationalNeeds'
-import { Alert, Badge, Button, Card, Progress, Select } from '@/components/ui'
-import { NEED_FLOW, NEED_STATUS, URGENCY, normalizeNeedStatus } from '@/lib/status'
+import { Alert, Badge, Select } from '@/components/ui'
+import { NEED_FLOW, NEED_STATUS, normalizeNeedStatus } from '@/lib/status'
 import type { Need, NeedStatus } from '@/types'
 
 export const Route = createFileRoute('/account-manager/besoins')({ component: ConciergeNeeds })
@@ -61,35 +61,54 @@ function ConciergeNeeds() {
     return `${company} ${need.title} ${need.categoryLabel}`.toLowerCase().includes(query.toLowerCase())
   }).sort((a, b) => Number(b.urgency === 'haute') - Number(a.urgency === 'haute') || phase(b.status) - phase(a.status) || a.submittedAt.localeCompare(b.submittedAt)), [items, filter, query, orgs])
 
-  return <ConciergeGuard><div className="concierge-needs-page">
-    <ConciergeHeading eyebrow="Suivi" title="Besoins clients" description="De la demande à une solution suivie : cadrez, coordonnez et relancez jusqu’à une décision puis un démarrage clair."/>
+  return <ConciergeGuard><div className="am-home">
+    <ConciergeHeading eyebrow="Suivi" title="Besoins" description="Ce que vos clients vous demandent. Commencez par le premier de la liste : les urgents sont en haut."/>
 
-    {operations.loading ? <Alert tone="info" className="mb-4" title="Actualisation de la file">Chargement des dossiers du serveur…</Alert> : null}
+    {operations.loading ? <Alert tone="info" className="mb-4">Chargement…</Alert> : null}
     {operations.error ? <Alert tone="danger" className="mb-4" title="Chargement des besoins impossible">{operations.error}</Alert> : null}
 
-    <StatGrid>
-      <MiniStat icon={<Clock3 size={18}/>} tone="indigo" label="À accompagner" value={active.length} hint="Dossiers ouverts" active={filter === 'a_suivre'} onClick={() => setFilter('a_suivre')}/>
-      <MiniStat icon={<CircleAlert size={18}/>} tone="rose" label="Urgents" value={urgent.length} hint="À traiter en priorité" active={filter === 'urgents'} onClick={() => setFilter('urgents')}/>
-      <MiniStat icon={<Handshake size={18}/>} tone="amber" label="En attente d’une décision" value={waitingDecision.length} hint="Propositions transmises" active={filter === 'decision'} onClick={() => setFilter('decision')}/>
-      <MiniStat icon={<FileCheck2 size={18}/>} tone="emerald" label="Tous les besoins" value={items.length} hint="Dans votre portefeuille" active={filter === 'tous'} onClick={() => setFilter('tous')}/>
-    </StatGrid>
+    <div className="am-filters">
+      <div className="am-chips" role="group" aria-label="Filtrer les besoins">
+        {([['a_suivre', 'À suivre', active.length], ['urgents', 'Urgents', urgent.length], ['decision', 'Le client doit choisir', waitingDecision.length], ['tous', 'Tous', items.length]] as const).map(([key, label, n]) => (
+          <button type="button" key={key} className="am-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label} <b>{n}</b></button>
+        ))}
+      </div>
+      <SearchBox value={query} onChange={setQuery} placeholder="Chercher une entreprise, un besoin…" />
+    </div>
 
-    <div className="concierge-needs-toolbar"><div><h2>À traiter dans cet ordre</h2><p>Urgence déclarée d’abord, puis dossiers proches d’une décision.</p></div><div className="concierge-needs-search"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Entreprise ou besoin" aria-label="Rechercher une entreprise ou un besoin"/></div></div>
-    <div className="concierge-needs-filters">{([['a_suivre', 'À suivre'], ['urgents', `Urgents (${urgent.length})`], ['decision', `Décision (${waitingDecision.length})`], ['tous', `Tous (${items.length})`]] as const).map(([key, label]) => <button type="button" key={key} className={filter === key ? 'is-active' : ''} onClick={() => setFilter(key)}>{label}</button>)}</div>
-
-    <div className="concierge-needs-list">{visible.map((item) => {
+    <ul className="am-items">{visible.map((item) => {
       const company = orgs.find((org) => org.id === item.orgId)
       const status = NEED_STATUS[normalizeNeedStatus(item.status) ?? item.status] ?? NEED_STATUS.nouveau
-      const urgency = URGENCY[item.urgency]
       const next = guidance(item)
       const index = phase(item.status)
       const closed = isClosed(item.status)
-      return <Card key={item.id} className={`Account Manager-need-card ${item.urgency === 'haute' && !closed ? 'is-urgent' : ''}`}>
-        <div className="concierge-need-head"><div><OrgIdentity orgId={item.orgId}/><h3>{item.title}</h3><p>{item.categoryLabel} · {item.location}</p></div><div className="concierge-need-badges"><Badge tone={urgency.tone}>{urgency.label === 'Haute' && !closed ? 'À traiter en priorité' : urgency.label}</Badge><Badge tone={status.tone}>{status.label}</Badge></div></div>
-        <div className="concierge-need-flow" aria-label="Avancement de la demande">{['Cadrer', 'Rechercher', 'Choisir', 'Démarrer'].map((step, stepIndex) => <div key={step} className={stepIndex < index ? 'is-done' : stepIndex === index ? 'is-current' : ''}><span>{stepIndex < index ? <CheckCircle2 size={13}/> : String(stepIndex + 1).padStart(2, '0')}</span><small>{step}</small></div>)}</div>
-        <div className="concierge-need-work"><div className="concierge-next-work"><small>VOTRE PROCHAIN GESTE</small><strong>{next.title}</strong><p>{next.detail}</p></div><div className="concierge-outcome-pair"><div><small>LE CLIENT Y GAGNE</small><p>{next.client}</p></div><div><small>ALLNEEDS Y GAGNE</small><p>{next.allneeds}</p></div></div></div>
-        <div className="concierge-need-footer"><div><strong>{company?.contactName ?? 'Contact à confirmer'}</strong><small>{item.assignedTo ? `Suivi interne : ${item.assignedTo}` : 'Suivi interne à attribuer'}</small><small>{operations.live ? `${item.candidateIds.length} proposition(s) · ${item.quoteIds.length} devis` : `${item.candidateIds.length} prestataire${item.candidateIds.length === 1 ? '' : 's'} · ${item.quoteIds.length} devis`}</small></div><div className="concierge-need-actions"><Select aria-label={`Mettre à jour l’étape de ${item.title}`} value={normalizeNeedStatus(item.status) ?? item.status} onChange={(event) => { const status = event.target.value as NeedStatus; const label = `Étape mise à jour par l’Account Manager : ${(NEED_STATUS[status] ?? NEED_STATUS.nouveau).label}`; if (auth.status === 'authenticated') void operations.setStatus(item.id, status, label).catch((cause) => dispatch({ type: 'TOAST_ADD', toast: { title: 'Étape non enregistrée', description: cause instanceof Error ? cause.message : 'Réessayez.', tone: 'warning' } })); else dispatch({ type: 'NEED_SET_STATUS', id: item.id, status, label }) }}>{[...NEED_FLOW, 'annule' as const].map((value) => <option key={value} value={value}>{(NEED_STATUS[value] ?? NEED_STATUS.nouveau).label}</option>)}</Select><Link to={'/account-manager/entreprises/$id' as any} params={{ id: item.orgId } as any}>{next.action} <ArrowRight size={14}/></Link></div></div>
-      </Card>
-    })}{!visible.length ? <ScopedEmpty icon={<CheckCircle2 size={20}/>} title={items.length ? 'Aucun besoin pour ce filtre' : 'Aucun besoin pour le moment'} description={items.length ? 'Choisissez un autre filtre ci-dessus.' : 'Les besoins déposés par vos entreprises apparaîtront ici, avec la prochaine étape à mener.'}/> : null}</div>
+      const urgentNow = item.urgency === 'haute' && !closed
+      return <li key={item.id} className={`am-item${urgentNow ? ' is-urgent' : ''}`}>
+        <div className="am-item-head">
+          <div className="am-item-id">
+            <span className="am-item-org"><OrgIdentity orgId={item.orgId}/></span>
+            <h3 className="am-item-title">{item.title}</h3>
+            <p className="am-item-text">{[item.categoryLabel, item.location].filter(Boolean).join(', ')}</p>
+          </div>
+          <div className="am-item-badges">{urgentNow ? <Badge tone="danger">Urgent</Badge> : null}<Badge tone={status.tone}>{status.label}</Badge></div>
+        </div>
+
+        <ol className="am-mini-steps" aria-label={`Étape ${index + 1} sur 4`}>
+          {['Comprendre', 'Chercher', 'Faire choisir', 'Démarrer'].map((step, i) => <li key={step} className={i < index ? 'is-done' : i === index ? 'is-now' : ''}><span>{i < index ? <CheckCircle2 size={13}/> : i + 1}</span>{step}</li>)}
+        </ol>
+
+        {!closed || index === 3 ? <div className="am-item-next"><strong>À faire : {next.title}</strong><p>{next.detail}</p></div> : null}
+
+        <div className="am-item-foot">
+          <label className="am-item-status">
+            <span>Étape du besoin</span>
+            <Select aria-label={`Mettre à jour l’étape de ${item.title}`} value={normalizeNeedStatus(item.status) ?? item.status} onChange={(event) => { const status = event.target.value as NeedStatus; const label = `Étape mise à jour par l’Account Manager : ${(NEED_STATUS[status] ?? NEED_STATUS.nouveau).label}`; if (auth.status === 'authenticated') void operations.setStatus(item.id, status, label).catch((cause) => dispatch({ type: 'TOAST_ADD', toast: { title: 'Étape non enregistrée', description: cause instanceof Error ? cause.message : 'Réessayez.', tone: 'warning' } })); else dispatch({ type: 'NEED_SET_STATUS', id: item.id, status, label }) }}>{[...NEED_FLOW, 'annule' as const].map((value) => <option key={value} value={value}>{(NEED_STATUS[value] ?? NEED_STATUS.nouveau).label}</option>)}</Select>
+          </label>
+          <span className="am-item-meta">{company?.contactName ? <span>{company.contactName}</span> : null}<span>{item.candidateIds.length} proposition{item.candidateIds.length > 1 ? 's' : ''}</span><span>{item.quoteIds.length} devis</span></span>
+          <Link to="/account-manager/entreprises/$id" params={{ id: item.orgId }} className="am-item-link">{next.action}<ArrowRight size={15}/></Link>
+        </div>
+      </li>
+    })}</ul>
+    {!visible.length ? <ScopedEmpty icon={<CheckCircle2 size={20}/>} title={items.length ? 'Aucun besoin pour ce filtre' : 'Aucun besoin pour le moment'} description={items.length ? 'Choisissez un autre filtre ci-dessus.' : 'Quand un client dépose un besoin, il apparaît ici avec la prochaine chose à faire.'}/> : null}
   </div></ConciergeGuard>
 }

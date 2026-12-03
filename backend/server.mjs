@@ -864,16 +864,13 @@ const OPERATIONS_ROLES = new Set(['admin', 'concierge'])
 /* ------------------------------------------------------------------ */
 // Rôle dédié aux comptes commerciaux : aucun accès aux données clients ni à l'administration.
 const SALES_ROLE = 'sales'
-// Permission qu'un administrateur peut accorder à un concierge (membre interne) sans changer son rôle.
-const SALES_PERMISSION = 'sales_presentation'
 const STAFF_INVITATION_KINDS = new Set(['concierge', 'sales', 'crm', 'staff'])
 // Seules ces routes restent ouvertes à un compte `sales` (en plus de /api/me et de la déconnexion).
 const SALES_ALLOWED_API = [/^\/api\/sales\//]
 
+/** Présentation commerciale : réservée aux administrateurs. Aucun autre rôle ni aucune permission n'y donne accès. */
 function canAccessSalesPresentation(user) {
-  if (!user || user.active === false) return false
-  if (user.role === 'admin' || user.role === SALES_ROLE || user.role === 'crm') return true
-  return ['concierge', 'staff'].includes(user.role) && Array.isArray(user.permissions) && user.permissions.includes(SALES_PERMISSION)
+  return Boolean(user) && user.active !== false && user.role === 'admin'
 }
 
 function allowedText(value, maximum, field) {
@@ -1182,7 +1179,7 @@ function scopedNeeds(user) {
 async function hashPassword(password) { const salt = randomBytes(16).toString('hex'); return `scrypt$${salt}$${(await scrypt(password, salt, 64)).toString('hex')}` }
 const crm = createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, isCrmManagerPosition })
 const organization = createOrganization({ db, saveDb, json, readBody, audit, createInvitation, sendInvitationEmail, pushNotification })
-const accounts = createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, salesPermission: SALES_PERMISSION, ownerPermissions: OWNER_PERMISSIONS, moduleKeys: Object.keys(DEFAULT_MODULES), defaultModules: DEFAULT_MODULES })
+const accounts = createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, ownerPermissions: OWNER_PERMISSIONS, moduleKeys: Object.keys(DEFAULT_MODULES), defaultModules: DEFAULT_MODULES })
 const projectAccess = createProjectAccess({ db, accessFailure })
 const projectStorage = createStorage({ supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, localRoot: ROOT })
 const websites = createWebsites({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, pushNotification, notifyAdmins, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN })
@@ -1417,9 +1414,9 @@ async function routeRequest(req, res) {
     if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à la présentation commerciale' }, cors)
     // Un agent CRM n'accède qu'aux routes du CRM, filtrées par ses permissions et son périmètre.
     if (user.role === 'agent' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
-    // Rôle « CRM » : uniquement le CRM et la présentation commerciale.
-    if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/') && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé au CRM et à la présentation commerciale' }, cors)
-    if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/') && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
+    // Rôle « CRM » : uniquement le CRM.
+    if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
+    if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
     if (await websites.handle(req, res, url, user, cors)) return
     if (await studio.handle(req, res, url, user, cors)) return
     if (await magnific.handle(req, res, url, user, cors)) return
@@ -1428,47 +1425,14 @@ async function routeRequest(req, res) {
     if (await crm.handle(req, res, url, user, cors)) return
 
     if (req.method === 'GET' && url.pathname === '/api/sales/presentation') {
-      if (!canAccessSalesPresentation(user)) return json(res, 403, { error: 'présentation commerciale réservée aux administrateurs et aux commerciaux' }, cors)
+      if (!canAccessSalesPresentation(user)) return json(res, 403, { error: 'présentation commerciale réservée aux administrateurs' }, cors)
       return json(res, 200, SALES_PRESENTATION, cors)
     }
 
-    /* Gestion des accès commerciaux (administrateur uniquement). */
-    if (req.method === 'GET' && url.pathname === '/api/admin/sales-access') {
+    /* Ancienne gestion des accès commerciaux : la présentation est réservée aux administrateurs, il n'y a plus d'accès à accorder. */
+    if (url.pathname === '/api/admin/sales-access' || url.pathname.startsWith('/api/admin/sales-access/')) {
       if (!adminOnly(user, res, cors)) return
-      const salesView = (u) => ({ id: u.id, email: u.email, name: u.name || '', role: u.role, active: u.active !== false, passwordConfigured: u.passwordConfigured === true, salesAccess: canAccessSalesPresentation(u) })
-      const accounts = db.users.filter((u) => u.role === SALES_ROLE).map(salesView)
-      const concierges = db.users.filter((u) => u.role === 'concierge').map(salesView)
-      const pending = db.invitations.filter((i) => i.kind === 'sales' && !i.usedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()).map(({ tokenHash: _t, ...i }) => i)
-      return json(res, 200, { accounts, concierges, pending }, cors)
-    }
-    if (req.method === 'POST' && url.pathname === '/api/admin/sales-access/invite') {
-      if (!adminOnly(user, res, cors)) return
-      const body = await readBody(req)
-      const email = allowedText(body.email, 200, 'e-mail').toLowerCase()
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json(res, 400, { error: 'e-mail invalide' }, cors)
-      if (db.users.some((u) => u.email?.toLowerCase() === email)) return json(res, 409, { error: 'cet e-mail possède déjà un compte' }, cors)
-      for (const old of db.invitations) if (old.kind === 'sales' && old.email === email && !old.usedAt && !old.revokedAt) old.revokedAt = new Date().toISOString()
-      const { invitation, token } = createInvitation({ email, name: allowedText(body.name, 160, 'nom'), role: SALES_ROLE, permissions: [], createdBy: user.id, kind: 'sales' })
-      const delivery = await sendInvitationEmail(invitation, token)
-      audit('sales.invite', { by: user.id, email })
-      const { tokenHash: _t, ...publicInvitation } = invitation
-      return json(res, 201, { invitation: publicInvitation, delivery }, cors)
-    }
-    const salesAccessRoute = url.pathname.match(/^\/api\/admin\/sales-access\/([^/]+)$/)
-    if (salesAccessRoute && req.method === 'PATCH') {
-      if (!adminOnly(user, res, cors)) return
-      const member = db.users.find((u) => u.id === salesAccessRoute[1])
-      if (!member) return json(res, 404, { error: 'utilisateur introuvable' }, cors)
-      const body = await readBody(req)
-      if (typeof body.enabled !== 'boolean') return json(res, 400, { error: 'champ enabled requis' }, cors)
-      if (member.role === SALES_ROLE) member.active = body.enabled
-      else if (member.role === 'concierge') {
-        const others = (member.permissions || []).filter((p) => p !== SALES_PERMISSION)
-        member.permissions = body.enabled ? [...others, SALES_PERMISSION] : others
-      } else return json(res, 400, { error: 'seuls les comptes commerciaux et les Account Managers peuvent recevoir cet accès' }, cors)
-      saveDb(db)
-      audit('sales.access.update', { by: user.id, member: member.id, enabled: body.enabled })
-      return json(res, 200, { id: member.id, active: member.active !== false, salesAccess: canAccessSalesPresentation(member) }, cors)
+      return json(res, 410, { error: 'la présentation commerciale est réservée aux administrateurs : aucun accès à accorder' }, cors)
     }
 
     if (req.method === 'GET' && url.pathname === '/api/notifications') {
@@ -2390,7 +2354,7 @@ async function routeRequest(req, res) {
       if (!canReadDiagnostics(user)) return json(res, 403, { error: 'rôle non autorisé' }, cors)
       const visible = db.diagnostics
         .filter((diagnostic) => canAccessOrg(user, diagnostic.orgId))
-        .map((diagnostic) => serializeDiagnosticFor(user, diagnostic))
+        .map((diagnostic) => ({ ...serializeDiagnosticFor(user, diagnostic), orgName: diagnostic.orgName || db.orgs.find((org) => org.id === diagnostic.orgId)?.name || '' }))
       audit('diagnostic.read.list', { by: user.id, count: visible.length })
       return json(res, 200, visible, cors)
     }
