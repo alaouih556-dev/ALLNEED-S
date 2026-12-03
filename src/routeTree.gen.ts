@@ -19,6 +19,7 @@ import { Route as CrmRouteImport } from './routes/crm'
 import { Route as DeveloppeurRouteImport } from './routes/developpeur'
 import { Route as ExpertRouteImport } from './routes/expert'
 import { Route as InscriptionRouteImport } from './routes/inscription'
+import { Route as MonProfilRouteImport } from './routes/mon-profil'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OrganisationRouteImport } from './routes/organisation'
 import { Route as SalesPresentationRouteImport } from './routes/sales-presentation'
@@ -188,6 +189,11 @@ const ExpertRoute = ExpertRouteImport.update({
 const InscriptionRoute = InscriptionRouteImport.update({
   id: '/inscription',
   path: '/inscription',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonProfilRoute = MonProfilRouteImport.update({
+  id: '/mon-profil',
+  path: '/mon-profil',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -822,6 +828,7 @@ export interface FileRoutesByFullPath {
   '/developpeur': typeof DeveloppeurRouteWithChildren
   '/expert': typeof ExpertRouteWithChildren
   '/inscription': typeof InscriptionRoute
+  '/mon-profil': typeof MonProfilRoute
   '/onboarding': typeof OnboardingRoute
   '/organisation': typeof OrganisationRouteWithChildren
   '/sales-presentation': typeof SalesPresentationRoute
@@ -947,6 +954,7 @@ export interface FileRoutesByTo {
   '/connexion': typeof ConnexionRoute
   '/creer-mot-de-passe': typeof CreerMotDePasseRoute
   '/inscription': typeof InscriptionRoute
+  '/mon-profil': typeof MonProfilRoute
   '/onboarding': typeof OnboardingRoute
   '/sales-presentation': typeof SalesPresentationRoute
   '/studio-ia': typeof StudioIaRoute
@@ -1078,6 +1086,7 @@ export interface FileRoutesById {
   '/developpeur': typeof DeveloppeurRouteWithChildren
   '/expert': typeof ExpertRouteWithChildren
   '/inscription': typeof InscriptionRoute
+  '/mon-profil': typeof MonProfilRoute
   '/onboarding': typeof OnboardingRoute
   '/organisation': typeof OrganisationRouteWithChildren
   '/sales-presentation': typeof SalesPresentationRoute
@@ -1213,6 +1222,7 @@ export interface FileRouteTypes {
     | '/developpeur'
     | '/expert'
     | '/inscription'
+    | '/mon-profil'
     | '/onboarding'
     | '/organisation'
     | '/sales-presentation'
@@ -1338,6 +1348,7 @@ export interface FileRouteTypes {
     | '/connexion'
     | '/creer-mot-de-passe'
     | '/inscription'
+    | '/mon-profil'
     | '/onboarding'
     | '/sales-presentation'
     | '/studio-ia'
@@ -1468,6 +1479,7 @@ export interface FileRouteTypes {
     | '/developpeur'
     | '/expert'
     | '/inscription'
+    | '/mon-profil'
     | '/onboarding'
     | '/organisation'
     | '/sales-presentation'
@@ -1602,6 +1614,7 @@ export interface RootRouteChildren {
   DeveloppeurRoute: typeof DeveloppeurRouteWithChildren
   ExpertRoute: typeof ExpertRouteWithChildren
   InscriptionRoute: typeof InscriptionRoute
+  MonProfilRoute: typeof MonProfilRoute
   OnboardingRoute: typeof OnboardingRoute
   OrganisationRoute: typeof OrganisationRouteWithChildren
   SalesPresentationRoute: typeof SalesPresentationRoute
@@ -1680,6 +1693,13 @@ declare module '@tanstack/react-router' {
       path: '/inscription'
       fullPath: '/inscription'
       preLoaderRoute: typeof InscriptionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mon-profil': {
+      id: '/mon-profil'
+      path: '/mon-profil'
+      fullPath: '/mon-profil'
+      preLoaderRoute: typeof MonProfilRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -2868,6 +2888,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeveloppeurRoute: DeveloppeurRouteWithChildren,
   ExpertRoute: ExpertRouteWithChildren,
   InscriptionRoute: InscriptionRoute,
+  MonProfilRoute: MonProfilRoute,
   OnboardingRoute: OnboardingRoute,
   OrganisationRoute: OrganisationRouteWithChildren,
   SalesPresentationRoute: SalesPresentationRoute,

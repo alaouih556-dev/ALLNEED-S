@@ -383,17 +383,20 @@ export function Alert({
   )
 }
 
-export function Avatar({ name, className, size = 'md' }: { name: string; className?: string; size?: 'sm' | 'md' | 'lg' }) {
-  const sizes = { sm: 'h-7 w-7 text-[0.65rem]', md: 'h-9 w-9 text-xs', lg: 'h-12 w-12 text-sm' }
+/** Photo de profil si elle existe, sinon les initiales. */
+export function Avatar({ name, src, className, size = 'md' }: { name: string; src?: string | null; className?: string; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
+  const sizes = { sm: 'h-7 w-7 text-[0.65rem]', md: 'h-9 w-9 text-xs', lg: 'h-12 w-12 text-sm', xl: 'h-24 w-24 text-2xl' }
+  const [broken, setBroken] = useState<string | null>(null)
+  const showPhoto = Boolean(src) && broken !== src
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-ink-950 font-semibold uppercase text-white',
+        'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-950 font-semibold uppercase text-white',
         sizes[size],
         className,
       )}
     >
-      {toInitials(name)}
+      {showPhoto ? <img src={src!} alt="" className="h-full w-full object-cover" onError={() => setBroken(src!)} /> : toInitials(name)}
     </span>
   )
 }

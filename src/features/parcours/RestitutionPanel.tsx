@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, BadgeCheck, CalendarClock, Check, FileText, Info, Pencil, Target, AlertTriangle, TrendingUp, ShieldAlert, ListChecks, Footprints } from 'lucide-react'
+import { ArrowRight, BadgeCheck, CalendarClock, Check, FileText, Info, Pencil, Target, AlertTriangle, TrendingUp, ShieldAlert, ListChecks } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Alert, Badge, Button, Card } from '@/components/ui'
 import { longDate } from '@/lib/format'
@@ -32,9 +32,6 @@ export function RestitutionPanel({
   const weaknesses = analysis.weaknesses ?? []
   const risks = analysis.risks ?? []
   const opportunities = analysis.opportunities ?? []
-  const needsPrioritaires = analysis.needsPrioritaires ?? []
-  const actionPlan = analysis.actionPlan ?? []
-  const nextSteps = analysis.nextSteps ?? []
   const restored = Boolean(restoredAt)
   const reportAxes = [
     { id: 'confirmed', title: 'Points confirmés', items: restitution.synthesis.confirmed, icon: <Check className="h-4 w-4" />, tone: 'emerald' as const },
@@ -157,58 +154,6 @@ export function RestitutionPanel({
         </Card>
       ) : null}
 
-      {needsPrioritaires.length > 0 ? (
-        <Card className="p-5 sm:p-7">
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-brand-700">
-            <Target className="h-4 w-4" />
-            Besoins prioritaires
-          </p>
-          <ul className="mt-4 space-y-2">
-            {needsPrioritaires.map((item) => (
-              <li key={item} className="flex gap-2 text-sm leading-relaxed text-ink-700">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
-
-      {actionPlan.length > 0 ? (
-        <Card className="p-5 sm:p-7">
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-ink-500">
-            <ListChecks className="h-4 w-4" />
-            Plan d’action
-          </p>
-          <ol className="mt-4 space-y-3">
-            {actionPlan.map((step, index) => (
-              <li key={step} className="flex gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-950 text-xs font-bold text-white">
-                  {index + 1}
-                </span>
-                <p className="text-sm leading-relaxed text-ink-700">{step}</p>
-              </li>
-            ))}
-          </ol>
-        </Card>
-      ) : null}
-
-      {nextSteps.length > 0 ? (
-        <Card className="p-5 sm:p-7">
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-ink-500">
-            <Footprints className="h-4 w-4" />
-            Prochaines étapes
-          </p>
-          <ul className="mt-4 space-y-2">
-            {nextSteps.map((item) => (
-              <li key={item} className="flex gap-2 text-sm leading-relaxed text-ink-700">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-300" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
     </div>
   )
 }

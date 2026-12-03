@@ -603,7 +603,23 @@ const audit = (event, detail) => {
   if (serverless) console.log(line)
   else appendFileSync(AUDIT_PATH, line + '\n', { mode: 0o600 })
 }
-const safeUser = ({ passwordHash: _passwordHash, ...user }) => user
+/** Compte sans secret ni image brute : la photo est servie à part, par /api/avatars/:id. */
+const safeUser = ({ passwordHash: _passwordHash, avatar: _avatar, ...user }) => ({ ...user, avatarUrl: _avatar?.data ? `/api/avatars/${encodeURIComponent(user.id)}?v=${encodeURIComponent(_avatar.updatedAt || '')}` : null })
+
+/** Photo de profil : JPEG, PNG ou WebP, 200 Ko au plus, type vérifié sur les premiers octets du fichier. */
+const AVATAR_MAX_BYTES = 200 * 1024
+function parseAvatar(value) {
+  const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/) : null
+  if (!match) return null
+  const bytes = Buffer.from(match[2], 'base64')
+  if (!bytes.length || bytes.length > AVATAR_MAX_BYTES) return null
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  const isPng = bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  const isWebp = bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP'
+  const type = isJpeg ? 'image/jpeg' : isPng ? 'image/png' : isWebp ? 'image/webp' : null
+  if (!type || type !== match[1]) return null
+  return { type, data: bytes.toString('base64') }
+}
 
 /**
  * Réponses au questionnaire « Faire le point gratuitement » du secteur choisi. Les questions vivent dans
@@ -649,7 +665,7 @@ function signature(payload) {
 }
 
 function issueSession(user) {
-  const payload = Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS })).toString('base64url')
+  const payload = Buffer.from(JSON.stringify({ sub: user.id, iat: Date.now(), exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS })).toString('base64url')
   return `${payload}.${signature(payload)}`
 }
 
@@ -666,6 +682,8 @@ function sessionUser(req) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
     const user = db.users.find((item) => item.id === data.sub && item.active !== false)
+    // Après un changement de mot de passe, les sessions ouvertes avant (autres appareils) ne valent plus.
+    if (user?.passwordChangedAt && !(Number(data.iat) >= Date.parse(user.passwordChangedAt))) return null
     return data.exp > Math.floor(Date.now() / 1000) ? user ?? null : null
   } catch { return null }
 }
@@ -1399,6 +1417,76 @@ async function routeRequest(req, res) {
       saveDb(db)
       audit('user.profile.update', { by: user.id, changes })
       return json(res, 200, { ok: true, user: safeUser(target) }, cors)
+    }
+
+    /* POST /api/me/password — l'utilisateur change lui-même son mot de passe (mot de passe actuel exigé). */
+    if (req.method === 'POST' && url.pathname === '/api/me/password') {
+      const user = sessionUser(req)
+      if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
+      if (!requireSameOrigin(req, res)) return
+      if (user.role === SALES_ROLE) return json(res, 403, { error: 'mot de passe non modifiable pour un compte commercial' }, cors)
+      const key = `password:${user.id}`
+      if (loginThrottled(key)) return json(res, 429, { error: 'trop de tentatives, réessayez dans 15 minutes' }, cors)
+      const body = await readBody(req)
+      const current = typeof body.currentPassword === 'string' ? body.currentPassword : ''
+      const next = typeof body.newPassword === 'string' ? body.newPassword : ''
+      if (next.length < 12 || next.length > 1024) return json(res, 400, { error: 'le nouveau mot de passe doit contenir au moins 12 caractères' }, cors)
+      let valid = false
+      if (user.passwordHash && current.length <= 1024) {
+        const [scheme, salt, stored] = user.passwordHash.split('$')
+        if (scheme === 'scrypt' && salt && stored) {
+          const candidate = await scrypt(current, salt, 64)
+          const expected = Buffer.from(stored, 'hex')
+          valid = candidate.length === expected.length && timingSafeEqual(candidate, expected)
+        }
+      }
+      if (!valid) {
+        markLoginFailure(key)
+        audit('user.password.change.denied', { by: user.id })
+        return json(res, 400, { error: 'le mot de passe actuel est incorrect', code: 'WRONG_PASSWORD' }, cors)
+      }
+      if (next === current) return json(res, 400, { error: 'choisissez un mot de passe différent de l’actuel' }, cors)
+      clearLoginFailures(key)
+      const salt = randomBytes(16).toString('hex')
+      user.passwordHash = `scrypt$${salt}$${(await scrypt(next, salt, 64)).toString('hex')}`
+      user.passwordConfigured = true
+      user.passwordChangedAt = new Date().toISOString()
+      saveDb(db)
+      audit('user.password.change', { by: user.id })
+      // Nouvelle session pour cet appareil ; les autres sont déconnectés.
+      return json(res, 200, { ok: true }, { ...cors, 'set-cookie': cookie(issueSession(user), SESSION_TTL_SECONDS) })
+    }
+
+    /* PUT / DELETE /api/me/avatar — photo de profil du compte connecté. */
+    if ((req.method === 'PUT' || req.method === 'DELETE') && url.pathname === '/api/me/avatar') {
+      const user = sessionUser(req)
+      if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
+      if (!requireSameOrigin(req, res)) return
+      if (user.role === SALES_ROLE) return json(res, 403, { error: 'profil non modifiable pour un compte commercial' }, cors)
+      if (req.method === 'DELETE') {
+        user.avatar = undefined
+        saveDb(db); audit('user.avatar.remove', { by: user.id })
+        return json(res, 200, { ok: true, user: safeUser(user) }, cors)
+      }
+      const body = await readBody(req)
+      const avatar = parseAvatar(body.image)
+      if (!avatar) return json(res, 400, { error: 'image invalide : JPEG, PNG ou WebP de 200 Ko au plus' }, cors)
+      user.avatar = { ...avatar, updatedAt: new Date().toISOString() }
+      saveDb(db); audit('user.avatar.update', { by: user.id })
+      return json(res, 200, { ok: true, user: safeUser(user) }, cors)
+    }
+
+    /* GET /api/avatars/:id — photo visible par la personne elle-même, un administrateur ou un membre de la même entreprise. */
+    const avatarRoute = url.pathname.match(/^\/api\/avatars\/([^/]+)$/)
+    if (avatarRoute && req.method === 'GET') {
+      const viewer = sessionUser(req)
+      if (!viewer) return json(res, 401, { error: 'non authentifié' }, cors)
+      const target = db.users.find((item) => item.id === decodeURIComponent(avatarRoute[1]))
+      const sharesOrg = (viewer.orgIds || []).some((id) => id !== '*' && (target?.orgIds || []).includes(id))
+      if (!target?.avatar?.data || !(viewer.id === target.id || viewer.role === 'admin' || sharesOrg)) return json(res, 404, { error: 'photo introuvable' }, cors)
+      const bytes = Buffer.from(target.avatar.data, 'base64')
+      res.writeHead(200, { ...cors, 'content-type': target.avatar.type, 'content-length': bytes.length, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" })
+      return res.end(bytes)
     }
 
     // Images des aperçus Studio : liens signés et temporaires, sans cookie (aperçu isolé).
@@ -2531,7 +2619,6 @@ async function routeRequest(req, res) {
         const priorities = list('priorities')
         const opportunities = list('opportunities')
         const risks = list('risks')
-        const actionPlan = list('actionPlan')
         const hasComment = (diagnostic.notes || '').trim().length > 0
         const missing = []
         if (strengths.length < 3) missing.push('au moins 3 points forts')
@@ -2539,7 +2626,6 @@ async function routeRequest(req, res) {
         if (priorities.length < 3) missing.push('au moins 3 priorités retenues')
         if (!opportunities.length) missing.push('au moins 1 opportunité')
         if (!risks.length) missing.push('au moins 1 risque / menace')
-        if (!actionPlan.length) missing.push('au moins 1 étape de plan d’action')
         if (!hasComment) missing.push('le commentaire de restitution pour le client')
         if (missing.length) {
           return json(res, 400, { error: `Restitution incomplète : ${missing.join(', ')} ${missing.length > 1 ? 'sont requis' : 'est requis'} avant la publication.` }, cors)

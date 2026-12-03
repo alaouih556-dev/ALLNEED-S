@@ -213,7 +213,6 @@ export function DiagnosticAnalysis({
     { label: 'Au moins 3 priorités retenues', ok: nonEmpty(analysis.priorities).length >= 3 },
     { label: 'Au moins 1 opportunité', ok: nonEmpty(analysis.opportunities).length >= 1 },
     { label: 'Au moins 1 risque / menace', ok: nonEmpty(analysis.risks).length >= 1 },
-    { label: 'Au moins 1 étape de plan d’action', ok: nonEmpty(analysis.actionPlan).length >= 1 },
     { label: 'Commentaire de restitution pour le client', ok: notes.trim().length > 0 },
   ]
   const readyToPublish = validation.every((item) => item.ok)
@@ -686,22 +685,6 @@ export function DiagnosticAnalysis({
                 label="Opportunités"
                 value={analysis.opportunities ?? []}
                 onChange={(value) => setAnalysis((current) => ({ ...current, opportunities: value }))}
-              />
-              <TextListField
-                label="Besoins prioritaires"
-                value={analysis.needsPrioritaires ?? []}
-                onChange={(value) => setAnalysis((current) => ({ ...current, needsPrioritaires: value }))}
-              />
-              <TextListField
-                label="Plan d’action"
-                hint="Une étape par ligne, dans l’ordre."
-                value={analysis.actionPlan ?? []}
-                onChange={(value) => setAnalysis((current) => ({ ...current, actionPlan: value }))}
-              />
-              <TextListField
-                label="Prochaines étapes"
-                value={analysis.nextSteps ?? []}
-                onChange={(value) => setAnalysis((current) => ({ ...current, nextSteps: value }))}
               />
             </div>
           </Card>

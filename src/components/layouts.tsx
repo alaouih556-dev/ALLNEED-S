@@ -326,6 +326,7 @@ export function AppShell({
     id: auth.user.id,
     name: auth.user.name,
     email: auth.user.email,
+    avatarUrl: auth.user.avatarUrl ?? null,
     roleLabel: auth.user.role === 'admin' ? 'PDG' : auth.user.role === 'staff' ? (org?.me?.position.levelLabel ?? 'Équipe interne') : auth.user.role === 'concierge' ? 'Account Manager' : auth.user.role === 'agent' ? 'Agent CRM' : auth.user.role === 'crm' ? 'CRM' : auth.user.role === 'manager' ? 'Responsable' : auth.user.role === 'collaborateur' ? 'Collaborateur' : user.roleLabel,
   } : user
 
@@ -376,6 +377,7 @@ export function AppShell({
 
   const subtitle = variant === 'org' ? (org?.me?.position.levelLabel ?? 'Organisation') : variant === 'crm' ? (crm?.me?.crmName ?? 'CRM') : variant === 'admin' ? 'Pilotage ALLNEEDS' : variant === 'concierge' ? 'Entreprises attribuées' : clientOrg ? `${clientOrg.sector ?? 'Entreprise'} · accès sécurisé` : 'Votre espace ALLNEEDS'
   const orgName = variant === 'client' ? (clientOrg?.name ?? 'Espace client') : null
+  const profilePath = variant === 'client' ? '/app/parametres' : '/mon-profil'
 
   return (
     <div
@@ -392,6 +394,7 @@ export function AppShell({
             collapsed={collapsed}
             orgName={orgName}
             user={displayUser}
+            profilePath={profilePath}
             onLogout={logout}
             onToggle={() => setCollapsed((c) => !c)}
             onNavigate={() => setMobileNavOpen(false)}
@@ -402,7 +405,7 @@ export function AppShell({
       {mobileNavOpen ? (
         <div className="an-drawer-backdrop" onClick={() => setMobileNavOpen(false)}>
           <aside className="an-sidebar an-drawer" onClick={(event) => event.stopPropagation()}>
-            <SidebarContent nav={nav} meta={meta} collapsed={false} orgName={orgName} user={displayUser} onLogout={logout} onNavigate={() => setMobileNavOpen(false)} onClose={() => setMobileNavOpen(false)} />
+            <SidebarContent nav={nav} meta={meta} collapsed={false} orgName={orgName} user={displayUser} profilePath={profilePath} onLogout={logout} onNavigate={() => setMobileNavOpen(false)} onClose={() => setMobileNavOpen(false)} />
           </aside>
         </div>
       ) : null}
@@ -418,7 +421,7 @@ export function AppShell({
               <p className="an-crumb truncate">
                 <span>{meta.label}</span>
                 <ChevronRight size={13} />
-                <b>{current?.label ?? 'Espace'}</b>
+                <b>{current?.label ?? (pathname === profilePath ? 'Mon profil' : 'Espace')}</b>
               </p>
               <p className="an-topbar-sub truncate">{orgName ?? subtitle}</p>
             </div>
@@ -456,7 +459,7 @@ export function AppShell({
 
             <div className="relative">
               <button type="button" onClick={() => setMenuOpen((o) => !o)} className="an-user-trigger" aria-expanded={menuOpen} aria-haspopup="menu">
-                <Avatar name={displayUser.name} size="sm" />
+                <Avatar name={displayUser.name} src={(displayUser as { avatarUrl?: string | null }).avatarUrl} size="sm" />
                 <span className="hidden text-left leading-tight md:block">
                   <span className="block text-xs font-semibold text-ink-900">{displayUser.name}</span>
                   <span className="block text-[0.68rem] text-ink-500">{displayUser.roleLabel}</span>
@@ -474,7 +477,7 @@ export function AppShell({
                     </div>
                     <div className="flex items-center justify-between px-3 py-2 sm:hidden"><span className="text-xs font-semibold text-ink-500">Langue</span><LanguageSwitch /></div>
                     <Link to="/" role="menuitem" className="an-menu-item"><Home size={15} />Site public</Link>
-                    {variant === 'client' ? <Link to={'/app/parametres' as any} role="menuitem" className="an-menu-item"><UserRound size={15} />Mon profil</Link> : null}
+                    <Link to={profilePath as never} role="menuitem" className="an-menu-item"><UserRound size={15} />Mon profil</Link>
                     <button type="button" role="menuitem" onClick={logout} className="an-menu-item text-red-600"><LogOut size={15} />Se déconnecter</button>
                   </div>
                 </>
@@ -497,6 +500,7 @@ function SidebarContent({
   collapsed,
   orgName,
   user,
+  profilePath,
   onLogout,
   onToggle,
   onNavigate,
@@ -506,7 +510,8 @@ function SidebarContent({
   meta: (typeof VARIANT_META)[keyof typeof VARIANT_META]
   collapsed: boolean
   orgName: string | null
-  user: { name: string; email?: string; roleLabel: string }
+  user: { name: string; email?: string; roleLabel: string; avatarUrl?: string | null }
+  profilePath: string
   onLogout: () => void
   onToggle?: () => void
   onNavigate: () => void
@@ -539,8 +544,10 @@ function SidebarContent({
       <div className="an-sidebar-foot">
         {!collapsed ? (
           <div className="an-side-user">
-            <Avatar name={user.name} size="sm" />
-            <div className="min-w-0 flex-1" title={`${user.name} · ${user.roleLabel}`}><b className="truncate">{user.name}</b><small className="truncate">{user.roleLabel}</small></div>
+            <Link to={profilePath as never} onClick={onNavigate} className="an-side-user-link" title="Mon profil">
+              <Avatar name={user.name} src={user.avatarUrl} size="sm" />
+              <div className="min-w-0 flex-1"><b className="truncate">{user.name}</b><small className="truncate">{user.roleLabel}</small></div>
+            </Link>
             <button type="button" onClick={onLogout} className="an-side-icon" title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={15} /></button>
           </div>
         ) : (

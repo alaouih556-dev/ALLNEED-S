@@ -11,6 +11,8 @@ export interface AuthUser {
   lastName?: string
   city?: string
   jobTitle?: string
+  /** Lien de la photo de profil, null sans photo. */
+  avatarUrl?: string | null
   active?: boolean
   permissions?: string[]
   orgPosition?: { level: string; departmentId: string | null; teamId: string | null; strategyManager: boolean } | null

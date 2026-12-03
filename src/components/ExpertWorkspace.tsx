@@ -12,7 +12,7 @@ import type { DeliverableStatus, MissionStatus, Quote } from '@/types'
 const nav = [
   ['/expert', 'Accueil', Home], ['/expert/demandes', 'Demandes', Inbox], ['/expert/missions', 'Missions', Briefcase],
   ['/expert/clients', 'Clients', UsersRound], ['/expert/agenda', 'Agenda', CalendarDays], ['/expert/propositions', 'Propositions', Receipt],
-  ['/expert/documents', 'Documents', FileText], ['/expert/performance', 'Performance', Gauge], ['/expert/profil', 'Profil', UserRound],
+  ['/expert/documents', 'Documents', FileText], ['/expert/performance', 'Performance', Gauge], ['/expert/profil', 'Fiche partenaire', Star], ['/mon-profil', 'Mon profil', UserRound],
 ] as const
 
 export function ExpertShell({ children }: { children: ReactNode }) {
