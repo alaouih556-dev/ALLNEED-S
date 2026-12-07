@@ -67,7 +67,7 @@ export function SectorGate() {
               >
                 <span className="sg-ic"><Icon /></span>
                 <strong>{sector.label.fr}</strong>
-                <span className="sg-types">{sector.establishmentTypes.map((type) => type.title.fr).join(' · ')}</span>
+                <span className="sg-types">{sector.establishmentTypes.map((type, i) => <span key={type.value}>{i > 0 ? ' · ' : ''}<span>{type.title.fr}</span></span>)}</span>
                 <span className="sg-check" aria-hidden="true"><Check /></span>
               </button>
             )
@@ -113,7 +113,7 @@ export function SectorSwitcher({ className, onPicked }: { className?: string; on
     <div className={cn('sw', className)}>
       <button type="button" className="sw-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <CurrentIcon />
-        <span className="sw-label">{current ? current.label.fr : choice.mode === 'all' ? SECTOR_UI.switcher.allSectors.fr : SECTOR_UI.switcher.choose.fr}</span>
+        <span className="sw-label" title={current?.label.fr}>{current ? current.label.fr : choice.mode === 'all' ? SECTOR_UI.switcher.allSectors.fr : SECTOR_UI.switcher.choose.fr}</span>
         <ChevronDown className="sw-chevron" />
       </button>
       {open ? (

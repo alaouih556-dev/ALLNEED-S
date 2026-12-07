@@ -1,4 +1,4 @@
-import { Factory, GraduationCap, HardHat, HeartPulse, Hotel, Store, Wrench, type LucideIcon } from 'lucide-react'
+import { Building2, Factory, GraduationCap, HardHat, HeartPulse, Hotel, PawPrint, Store, Wrench, type LucideIcon } from 'lucide-react'
 import type { Sector } from '@/types'
 
 /**
@@ -19,7 +19,9 @@ export type SectorSlug =
   | 'tourisme-hotellerie-restauration'
   | 'industrie-production'
   | 'btp-immobilier'
+  | 'immobilier'
   | 'services-artisanat'
+  | 'animalerie-veterinaire'
 
 export type EstablishmentType = { value: string; title: Bilingual; description: Bilingual }
 export type SectorConfig = {
@@ -46,10 +48,10 @@ export const SECTORS_CONFIG: SectorConfig[] = [
     slug: 'sante',
     key: 'sante',
     diagnostic: 'sante',
-    label: b('Santé', 'Healthcare'),
+    label: b('Santé (médical / paramédical)', 'Healthcare (medical / paramedical)'),
     icon: HeartPulse,
     establishmentTypes: [
-      type('cabinet', 'Cabinet', 'Practice', 'Patients, rendez-vous, praticiens, paiements et charges.', 'Patients, appointments, practitioners, payments and costs.'),
+      type('cabinet', 'Cabinet médical ou paramédical', 'Medical or paramedical practice', 'Patients, rendez-vous, praticiens, paiements et charges.', 'Patients, appointments, practitioners, payments and costs.'),
       type('centre', 'Centre de santé', 'Health centre', 'Accueil, planning multi-praticiens, équipe, paiements et suivi.', 'Reception, multi-practitioner scheduling, team, payments and follow-up.'),
       type('laboratoire', 'Laboratoire', 'Laboratory', 'Accueil, dossiers, équipe, encaissements et organisation.', 'Reception, files, team, payments and organisation.'),
     ],
@@ -113,31 +115,60 @@ export const SECTORS_CONFIG: SectorConfig[] = [
     privacy: b('Nous ne demandons aucune donnée nominative de salarié ou de client pour ce premier échange.', 'We do not ask for any personal employee or customer data for this first conversation.'),
   },
   {
+    // Slug et clé historiques conservés (anciens liens et données) ; l'immobilier a désormais son propre secteur.
     slug: 'btp-immobilier',
     key: 'btp-immobilier',
     diagnostic: null,
-    label: b('BTP & immobilier', 'Construction & real estate'),
+    label: b('BTP (aménagement / décoration / tapisserie)', 'Construction (fit-out / decoration / upholstery)'),
     icon: HardHat,
     establishmentTypes: [
       type('btp', 'Entreprise de BTP', 'Construction company', 'Chantiers, équipes, sous-traitants, devis et trésorerie.', 'Sites, crews, subcontractors, quotes and cash flow.'),
-      type('promoteur', 'Promoteur immobilier', 'Property developer', 'Projets, commercialisation, partenaires et suivi financier.', 'Projects, sales, partners and financial tracking.'),
-      type('agence-syndic', 'Agence immobilière / syndic', 'Estate agency / property management', 'Mandats, biens, relances, charges et copropriétés.', 'Mandates, properties, follow-ups, charges and co-ownership.'),
+      type('amenagement-decoration', 'Aménagement & décoration', 'Fit-out & interior design', 'Projets clients, devis, fournisseurs, poses et délais.', 'Client projects, quotes, suppliers, installations and lead times.'),
+      type('tapisserie', 'Tapisserie / ameublement', 'Upholstery / furnishing', 'Commandes, tissus et matières, atelier, poses et paiements.', 'Orders, fabrics and materials, workshop, fitting and payments.'),
     ],
     placeholders: { name: b('Bâtiment Al Amal', 'Al Amal Construction'), type: b('Entreprise de BTP', 'Construction company'), city: b('Rabat', 'Rabat'), headcount: b('30 salariés', '30 employees') },
+    privacy: b('Nous ne demandons aucune donnée nominative de client pour ce premier échange.', 'We do not ask for any personal customer data for this first conversation.'),
+  },
+  {
+    slug: 'immobilier',
+    key: 'immobilier',
+    diagnostic: null,
+    label: b('Immobilier', 'Real estate'),
+    icon: Building2,
+    establishmentTypes: [
+      type('promoteur', 'Promoteur immobilier', 'Property developer', 'Projets, commercialisation, partenaires et suivi financier.', 'Projects, sales, partners and financial tracking.'),
+      type('agence', 'Agence immobilière', 'Estate agency', 'Mandats, biens, prospects, visites et transactions.', 'Mandates, properties, prospects, viewings and transactions.'),
+      type('syndic', 'Syndic / gestion de biens', 'Co-ownership / property management', 'Copropriétés, charges, relances, interventions et assemblées.', 'Co-ownerships, charges, reminders, repairs and general meetings.'),
+    ],
+    placeholders: { name: b('Immobilier Al Amal', 'Al Amal Real Estate'), type: b('Agence immobilière', 'Estate agency'), city: b('Rabat', 'Rabat'), headcount: b('10 salariés', '10 employees') },
     privacy: b('Nous ne demandons aucune donnée nominative de client, de locataire ou de copropriétaire pour ce premier échange.', 'We do not ask for any personal customer, tenant or co-owner data for this first conversation.'),
   },
   {
     slug: 'services-artisanat',
     key: 'services-artisanat',
     diagnostic: null,
-    label: b('Services & artisanat', 'Services & crafts'),
+    label: b('Artisanat & professions libérales', 'Crafts & independent professions'),
     icon: Wrench,
     establishmentTypes: [
-      type('societe-services', 'Société de services', 'Service company', 'Clients, prestations, équipe, facturation et suivi.', 'Clients, services, team, invoicing and follow-up.'),
       type('artisan', 'Artisan / atelier', 'Craftsperson / workshop', 'Commandes, savoir-faire, matières, délais et paiements.', 'Orders, craft, materials, lead times and payments.'),
       type('liberale', 'Profession libérale', 'Independent profession', 'Clientèle, rendez-vous, dossiers, honoraires et charges.', 'Clients, appointments, files, fees and costs.'),
+      type('societe-services', 'Cabinet / société de services', 'Firm / service company', 'Clients, prestations, équipe, facturation et suivi.', 'Clients, services, team, invoicing and follow-up.'),
     ],
-    placeholders: { name: b('Atelier Al Amal', 'Al Amal Workshop'), type: b('Société de services', 'Service company'), city: b('Fès', 'Fez'), headcount: b('6 salariés', '6 employees') },
+    placeholders: { name: b('Atelier Al Amal', 'Al Amal Workshop'), type: b('Artisan / atelier', 'Craftsperson / workshop'), city: b('Fès', 'Fez'), headcount: b('6 salariés', '6 employees') },
+    privacy: b('Nous ne demandons aucune donnée nominative de client pour ce premier échange.', 'We do not ask for any personal customer data for this first conversation.'),
+  },
+  {
+    slug: 'animalerie-veterinaire',
+    key: 'animalerie-veterinaire',
+    diagnostic: null,
+    label: b('Animalerie & vétérinaire', 'Pet shops & veterinary'),
+    icon: PawPrint,
+    establishmentTypes: [
+      type('veterinaire', 'Cabinet / clinique vétérinaire', 'Veterinary practice / clinic', 'Rendez-vous, urgences, équipe, stock de médicaments et paiements.', 'Appointments, emergencies, team, medicine stock and payments.'),
+      type('animalerie', 'Animalerie', 'Pet shop', 'Clientèle, stock, alimentation et accessoires, caisse et équipe.', 'Customers, stock, food and accessories, till and team.'),
+      type('toilettage-pension', 'Toilettage / pension', 'Grooming / boarding', 'Réservations, planning, capacités, équipe et paiements.', 'Bookings, schedule, capacity, team and payments.'),
+    ],
+    placeholders: { name: b('Clinique vétérinaire Al Amal', 'Al Amal Veterinary Clinic'), type: b('Clinique vétérinaire', 'Veterinary clinic'), city: CASABLANCA, headcount: b('6 salariés', '6 employees') },
     privacy: b('Nous ne demandons aucune donnée nominative de client pour ce premier échange.', 'We do not ask for any personal customer data for this first conversation.'),
   },
 ]

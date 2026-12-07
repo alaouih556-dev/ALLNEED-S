@@ -107,7 +107,7 @@ const EXISTING_PAGES: Record<'sante' | 'enseignement-prive' | 'tourisme-hoteller
   }
 }
 
-const NEW_PAGES: Record<'commerce-distribution' | 'industrie-production' | 'btp-immobilier' | 'services-artisanat', SectorPageCopy> = {
+const NEW_PAGES: Record<'commerce-distribution' | 'industrie-production' | 'btp-immobilier' | 'immobilier' | 'services-artisanat' | 'animalerie-veterinaire', SectorPageCopy> = {
   'commerce-distribution': {
     subtitle: tr('Boutiques, réseaux de vente et distributeurs', 'Stores, retail networks and distributors'),
     description: tr('Clientèle, stock, équipe et charges : un diagnostic offert et un accompagnement pour les boutiques, réseaux de points de vente, grossistes et distributeurs.', 'Customers, stock, team and costs: a free diagnostic and support for stores, retail networks, wholesalers and distributors.'),
@@ -145,12 +145,12 @@ const NEW_PAGES: Record<'commerce-distribution' | 'industrie-production' | 'btp-
     ],
   },
   'btp-immobilier': {
-    subtitle: tr('Entreprises de BTP, promoteurs, agences et syndics', 'Construction firms, developers, agencies and property managers'),
-    description: tr('Chantiers, projets, équipe et trésorerie : un diagnostic offert et un accompagnement pour les entreprises de BTP, promoteurs, agences immobilières et syndics.', 'Sites, projects, team and cash flow: a free diagnostic and support for construction firms, developers, estate agencies and property managers.'),
+    subtitle: tr('Entreprises de BTP, aménagement, décoration et tapisserie', 'Construction, fit-out, decoration and upholstery businesses'),
+    description: tr('Chantiers, projets, équipe et trésorerie : un diagnostic offert et un accompagnement pour les entreprises de BTP, d’aménagement, de décoration et de tapisserie.', 'Sites, projects, team and cash flow: a free diagnostic and support for construction, fit-out, decoration and upholstery businesses.'),
     question: tr('Comment garder la maîtrise de vos projets, de vos délais et de votre trésorerie ?', 'How can you stay in control of your projects, deadlines and cash flow?'),
     signal: tr('Les chantiers, les relances et le suivi financier reposent sur quelques personnes.', 'Sites, follow-ups and financial tracking rest on a few people.'),
     headline: tr('Quand chaque projet avance, mais que la vue d’ensemble vous échappe.', 'When every project moves forward, but the big picture escapes you.'),
-    tension: tr('Devis, sous-traitants, clients et échéances se superposent. Un regard extérieur aide à remettre de l’ordre dans ce qui compte pour vos marges et vos délais.', 'Quotes, subcontractors, clients and deadlines pile up. An outside view helps bring order to what matters for your margins and timelines.'),
+    tension: tr('Devis, fournisseurs, sous-traitants, clients et dates de pose se superposent. Un regard extérieur aide à remettre de l’ordre dans ce qui compte pour vos marges et vos délais.', 'Quotes, suppliers, subcontractors, clients and installation dates pile up. An outside view helps bring order to what matters for your margins and timelines.'),
     symptoms: [
       tr('Des devis et des relances suivis dans plusieurs outils.', 'Quotes and follow-ups tracked in several tools.'),
       tr('Une trésorerie difficile à anticiper d’un projet à l’autre.', 'Cash flow that is hard to anticipate from one project to the next.'),
@@ -159,12 +159,30 @@ const NEW_PAGES: Record<'commerce-distribution' | 'industrie-production' | 'btp-
     guardrail: tr('Le diagnostic porte sur l’organisation, le suivi et la relation client. Il ne remplace ni un bureau d’études, ni un conseil juridique ou technique.', 'The diagnostic covers organisation, tracking and client relationships. It does not replace an engineering firm or legal or technical advice.'),
     faq: [
       { q: tr('Intervenez-vous sur les aspects techniques des chantiers ?', 'Do you work on the technical side of construction sites?'), a: tr('Non. Nous travaillons sur l’organisation, le suivi et les priorités de l’entreprise.', 'No. We work on the company’s organisation, tracking and priorities.') },
+      { q: tr('Mon atelier de tapisserie ou de décoration est-il concerné ?', 'Is my upholstery or decoration workshop included?'), a: tr('Oui. Les questions s’adaptent aux projets sur mesure, aux fournisseurs et aux dates de pose.', 'Yes. The questions adapt to made-to-measure projects, suppliers and installation dates.') },
+    ],
+  },
+  immobilier: {
+    subtitle: tr('Promoteurs, agences immobilières et syndics', 'Developers, estate agencies and property managers'),
+    description: tr('Prospects, mandats, commercialisation et copropriétés : un diagnostic offert et un accompagnement pour les promoteurs, agences immobilières, syndics et gestionnaires de biens.', 'Prospects, mandates, sales and co-ownerships: a free diagnostic and support for developers, estate agencies, co-ownership and property managers.'),
+    question: tr('Comment suivre chaque prospect et chaque bien sans rien laisser filer ?', 'How can you follow every prospect and property without letting anything slip?'),
+    signal: tr('Les demandes arrivent de partout et ne sont pas toutes rappelées.', 'Enquiries come from everywhere and are not all called back.'),
+    headline: tr('Quand les demandes, les visites et les mandats se dispersent.', 'When enquiries, viewings and mandates scatter.'),
+    tension: tr('Portails, appels, visites, propriétaires et copropriétaires sollicitent l’équipe en continu. Un regard extérieur aide à voir ce qui fait vraiment avancer vos ventes et vos mandats.', 'Portals, calls, viewings, owners and co-owners demand the team’s attention constantly. An outside view helps you see what really moves your sales and mandates forward.'),
+    symptoms: [
+      tr('Des prospects rappelés trop tard, ou jamais.', 'Prospects called back too late, or never.'),
+      tr('Des propriétaires qui attendent des nouvelles de leur bien.', 'Owners waiting for news about their property.'),
+      tr('Des charges et des loyers relancés à la main.', 'Charges and rents chased by hand.'),
+    ],
+    guardrail: tr('Le diagnostic porte sur l’organisation, le suivi commercial et la relation client. Il ne remplace ni un notaire, ni un conseil juridique ou fiscal.', 'The diagnostic covers organisation, sales follow-up and client relationships. It does not replace a notary or legal or tax advice.'),
+    faq: [
       { q: tr('Avez-vous besoin des données de nos locataires ou copropriétaires ?', 'Do you need our tenants’ or co-owners’ data?'), a: tr('Non. Aucune donnée nominative n’est nécessaire pour ce premier échange.', 'No. No personal data is needed for this first conversation.') },
+      { q: tr('Devons-nous changer de logiciel immobilier ?', 'Do we need to change our real estate software?'), a: tr('Non. Le premier échange part de vos outils et de vos habitudes actuels.', 'No. The first conversation starts from your current tools and habits.') },
     ],
   },
   'services-artisanat': {
-    subtitle: tr('Sociétés de services, artisans et professions libérales', 'Service companies, craftspeople and independent professionals'),
-    description: tr('Clients, organisation, équipe et charges : un diagnostic offert et un accompagnement pour les sociétés de services, artisans, ateliers et professions libérales.', 'Clients, organisation, team and costs: a free diagnostic and support for service companies, craftspeople, workshops and independent professionals.'),
+    subtitle: tr('Artisans, ateliers et professions libérales', 'Craftspeople, workshops and independent professionals'),
+    description: tr('Clients, organisation, équipe et charges : un diagnostic offert et un accompagnement pour les artisans, ateliers, professions libérales et cabinets.', 'Clients, organisation, team and costs: a free diagnostic and support for craftspeople, workshops, independent professionals and firms.'),
     question: tr('Comment développer votre activité sans y passer toutes vos soirées ?', 'How can you grow your business without giving up all your evenings?'),
     signal: tr('La production, les clients et l’administratif reposent souvent sur le dirigeant.', 'Delivery, clients and admin often all rest on the owner.'),
     headline: tr('Quand vous faites tourner l’activité et tout le reste en même temps.', 'When you run the business and everything else at the same time.'),
@@ -178,6 +196,24 @@ const NEW_PAGES: Record<'commerce-distribution' | 'industrie-production' | 'btp-
     faq: [
       { q: tr('Mon activité est petite : le diagnostic est-il utile ?', 'My business is small: is the diagnostic useful?'), a: tr('Oui. Il aide à choisir quelques priorités réalistes, adaptées à votre taille.', 'Yes. It helps you choose a few realistic priorities suited to your size.') },
       { q: tr('Avez-vous besoin de mes dossiers clients ?', 'Do you need my client files?'), a: tr('Non. Nous travaillons à partir d’éléments d’organisation, sans donnée nominative.', 'No. We work from organisational information, with no personal data.') },
+    ],
+  },
+  'animalerie-veterinaire': {
+    subtitle: tr('Cliniques vétérinaires, animaleries, toilettage et pensions', 'Veterinary clinics, pet shops, grooming and boarding'),
+    description: tr('Rendez-vous, stock, clientèle et équipe : un diagnostic offert et un accompagnement pour les cabinets et cliniques vétérinaires, animaleries, salons de toilettage et pensions.', 'Appointments, stock, customers and team: a free diagnostic and support for veterinary practices and clinics, pet shops, grooming salons and boarding services.'),
+    question: tr('Comment garder du temps pour les animaux quand l’organisation déborde ?', 'How can you keep time for the animals when organisation overflows?'),
+    signal: tr('Urgences, appels, stock et rappels se gèrent au fil de la journée.', 'Emergencies, calls, stock and reminders are handled as the day goes.'),
+    headline: tr('Quand l’agenda et le stock prennent le pas sur les soins.', 'When the diary and stock take over from care.'),
+    tension: tr('Consultations, urgences, commandes et propriétaires sollicitent l’équipe en continu. Un regard extérieur aide à distinguer les irritants du quotidien des vrais leviers d’organisation.', 'Consultations, emergencies, orders and owners demand the team’s attention constantly. An outside view helps tell daily irritations from real organisational levers.'),
+    symptoms: [
+      tr('Des urgences qui décalent toute la journée.', 'Emergencies that push back the whole day.'),
+      tr('Des ruptures ou des produits périmés découverts trop tard.', 'Stock-outs or expired products found too late.'),
+      tr('Des rappels de vaccins ou de soins qui ne partent pas.', 'Vaccine or care reminders that never go out.'),
+    ],
+    guardrail: tr('Le diagnostic porte sur l’organisation et la relation client. Il ne porte pas sur les actes vétérinaires et ne remplace aucun avis médical ou réglementaire.', 'The diagnostic covers organisation and customer relationships. It does not cover veterinary procedures and replaces no medical or regulatory advice.'),
+    faq: [
+      { q: tr('Intervenez-vous sur les pratiques vétérinaires ?', 'Do you advise on veterinary practice?'), a: tr('Non. Nous travaillons sur l’organisation, l’accueil, le stock et les priorités de l’établissement.', 'No. We work on organisation, reception, stock and the business’s priorities.') },
+      { q: tr('Avez-vous besoin de notre fichier clients ?', 'Do you need our customer file?'), a: tr('Non. Nous travaillons à partir d’éléments d’organisation et de chiffres globaux.', 'No. We work from organisational information and overall figures.') },
     ],
   },
 }

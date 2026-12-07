@@ -12,7 +12,7 @@ export const Route = createFileRoute('/crm/reglages')({ component: () => <Requir
 
 type Settings = {
   general: { crmName: string; defaultCountry: string; timezone: string; currency: string }
-  appointments: { defaultDurationMin: number; types: string[]; agentsCanCreate: boolean; workdayStart: string; workdayEnd: string }
+  appointments: { defaultDurationMin: number; types: string[]; agentsCanCreate: boolean; workdayStart: string; workdayEnd: string; travelSpeedKmh?: number }
   calls: { callbackReminderMinutes: number; requireNotesOnFailure: boolean; inactivityAlertDays: number }
   campaigns: { types: string[]; defaultGoalAppointments: number }
   imports: { duplicateKey: string; defaultStrategy: string; maxRows: number }
@@ -105,6 +105,7 @@ function SettingsPage() {
         <Panel title="Rendez-vous"><div className="space-y-4 p-5">
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Durée par défaut (minutes)"><Input type="number" min={5} max={480} value={s.appointments.defaultDurationMin} onChange={(e) => upd('appointments', { ...s.appointments, defaultDurationMin: Number(e.target.value) })} /></Field>
+            <Field label="Vitesse moyenne des trajets (km/h)" hint="Sert à vérifier qu’un commercial peut enchaîner deux rendez-vous en présentiel."><Input type="number" min={10} max={120} value={s.appointments.travelSpeedKmh ?? 40} onChange={(e) => upd('appointments', { ...s.appointments, travelSpeedKmh: Number(e.target.value) })} /></Field>
             <Field label="Début de journée"><Input type="time" value={s.appointments.workdayStart} onChange={(e) => upd('appointments', { ...s.appointments, workdayStart: e.target.value })} /></Field>
             <Field label="Fin de journée"><Input type="time" value={s.appointments.workdayEnd} onChange={(e) => upd('appointments', { ...s.appointments, workdayEnd: e.target.value })} /></Field>
           </div>

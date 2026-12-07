@@ -23,7 +23,7 @@ export const Route = createFileRoute('/_public/faq')({
 const GENERALES = [
   {
     q: 'À qui s’adresse ALLNEEDS ?',
-    a: 'Aux dirigeants d’entreprises et d’établissements de nos 7 secteurs qui veulent mieux organiser leurs priorités et décider de la suite à partir de leur quotidien.',
+    a: 'Aux dirigeants d’entreprises et d’établissements de nos 9 secteurs qui veulent mieux organiser leurs priorités et décider de la suite à partir de leur quotidien.',
   },
   {
     q: 'Que se passe-t-il pendant le premier échange ?',

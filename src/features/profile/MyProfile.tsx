@@ -55,13 +55,6 @@ export function MyProfile({ children }: { children?: ReactNode }) {
   const auth = useAuth()
   const user = auth.user
   if (!user) return null
-  if (user.role === 'sales') {
-    return (
-      <div className="mp">
-        <PageHeader title="Mon profil" description="Ce compte commercial est partagé : son profil ne peut pas être modifié." />
-      </div>
-    )
-  }
   return (
     <div className="mp">
       <PageHeader title="Mon profil" description="Votre photo, votre nom, votre téléphone et votre mot de passe." />

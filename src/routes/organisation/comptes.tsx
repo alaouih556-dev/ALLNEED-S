@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { Building2, CheckCircle2, KeyRound, Save, Settings2, ShieldCheck, UserRoundX, UsersRound } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
-import { Alert, Badge, Button, Checkbox, Field, Modal, Select, type Tone } from '@/components/ui'
+import { Alert, Badge, Button, Checkbox, Field, Input, Modal, Select, type Tone } from '@/components/ui'
 import { EmptyBox, Initial, LoadingRows, MiniStat, Panel, Rows, SearchBox, StatGrid, matches } from '@/components/admin-kit'
 import { useAuth } from '@/features/auth/AuthContext'
 import { PERMISSION_LABELS } from '@/features/crm/permissions'
@@ -21,6 +21,7 @@ type Account = {
   organization: { id: string; name: string; modules: Record<string, boolean> } | null
   portfolio: number | null
   position: Position | null
+  salesTarget?: { monthlyDeals: number | null } | null
   access: { orgPermissions: string[]; orgCustom: boolean; crmPermissions: string[]; crmCustom: boolean; crmFull: boolean; salesPresentation: boolean }
 }
 type Catalog = {
@@ -122,6 +123,7 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
   const [level, setLevel] = useState(account.position?.level ?? 'member')
   const [strategyManager, setStrategyManager] = useState(account.position?.strategyManager ?? false)
   const [active, setActive] = useState(account.active)
+  const [monthlyDeals, setMonthlyDeals] = useState(account.salesTarget?.monthlyDeals ? String(account.salesTarget.monthlyDeals) : '')
   const [orgPermissions, setOrgPermissions] = useState(account.access.orgPermissions)
   const [orgTouched, setOrgTouched] = useState(false)
   const [orgReset, setOrgReset] = useState(false)
@@ -170,6 +172,11 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
       if (crmReset) body.crmPermissions = null
       else if (crmTouched) body.crmPermissions = crmPermissions
       if (modulesTouched) body.companyModules = modules
+      if (role === 'sales' && monthlyDeals !== (account.salesTarget?.monthlyDeals ? String(account.salesTarget.monthlyDeals) : '')) {
+        const n = Number(monthlyDeals)
+        if (monthlyDeals && (!Number.isInteger(n) || n < 1 || n > 1000)) return setError('L’objectif mensuel doit être un nombre entier entre 1 et 1000.')
+        body.salesTarget = { monthlyDeals: monthlyDeals ? n : null }
+      }
     }
     setSaving(true)
     try {
@@ -226,7 +233,12 @@ function AccountEditor({ account, payload, onClose, onSaved }: { account: Accoun
         <h3 className="ac-heading">Ce que ce compte peut voir</h3>
         {roleChanged ? <Alert tone="info">Le nouveau rôle reçoit ses accès par défaut. Enregistrez, puis rouvrez ce compte pour les personnaliser.</Alert> : null}
         {role === 'admin' ? <Alert tone="success" icon={<CheckCircle2 size={16} />}>Accès complet à toute l’application.</Alert> : null}
-        {role === 'sales' ? <Alert tone="warning">Ce rôle n’ouvre plus aucun espace : la Sales Presentation est réservée aux administrateurs.</Alert> : null}
+        {role === 'sales' ? <Alert tone="info">Le commercial indique ses disponibilités, reçoit les rendez-vous pris par le CRM, met à jour leur résultat et suit ses clients convertis. Il n’a pas accès à la Sales Presentation.</Alert> : null}
+        {role === 'sales' && !roleChanged ? (
+          <Section title="Objectif commercial" text="Nombre de deals gagnés visé chaque mois. Le commercial le voit dans sa performance.">
+            <Field label="Deals gagnés par mois" hint="Laisser vide pour aucun objectif"><Input type="number" min={1} max={1000} step={1} value={monthlyDeals} onChange={(event) => setMonthlyDeals(event.target.value)} /></Field>
+          </Section>
+        ) : null}
 
         {!roleChanged && internal ? (
           <Section title="Espace Organisation" text="Toujours limité à son service ou à son équipe." action={account.access.orgCustom || orgTouched ? <button type="button" className="ac-reset" onClick={() => { setOrgReset(true); setOrgTouched(false); setOrgPermissions(account.access.orgPermissions) }}>Revenir au niveau</button> : <Badge tone="neutral">Selon le niveau</Badge>}>

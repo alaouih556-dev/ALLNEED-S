@@ -66,6 +66,7 @@ function AppointmentsPage() {
     { key: 'date', label: 'Date', sort: 'date', render: (a) => <span className="whitespace-nowrap text-xs font-semibold">{fmtDate(a.date)}<span className="block font-normal text-ink-500">{a.start} – {a.end}</span></span> },
     { key: 'contact', label: 'Contact', sort: 'contact', render: (a) => <div className="min-w-0"><p className="truncate font-semibold text-ink-950">{a.contactName}</p><p className="truncate text-xs text-ink-500">{a.phone}</p></div> },
     { key: 'agent', label: 'Agent', sort: 'agent', hideOn: 'md', render: (a) => <span className="text-xs">{a.agentName || '—'}</span> },
+    { key: 'commercial', label: 'Commercial', hideOn: 'md', render: (a) => <span className="text-xs">{a.commercialName || '—'}{a.commercialId && a.salesStageLabel ? <span className="block text-ink-500">{a.salesStageLabel}{a.rescheduleRequest?.status === 'open' ? ' · report demandé' : ''}</span> : null}</span> },
     { key: 'address', label: 'Adresse', sort: 'city', hideOn: 'lg', render: (a) => <span className="text-xs text-ink-600">{[a.address, a.city].filter(Boolean).join(', ') || '—'}</span> },
     { key: 'campaign', label: 'Campagne', hideOn: 'lg', render: (a) => <span className="text-xs text-ink-600">{a.campaignName || '—'}</span> },
     { key: 'status', label: 'Statut', sort: 'status', render: (a) => <StatusPill kind="appointment" value={a.status} /> },

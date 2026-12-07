@@ -5,12 +5,12 @@ export const SANTE: SectorExperience = {
   slug: 'sante',
   accent: '#0ea5a4',
   hero: {
-    eyebrow: b('Santé · cabinets, centres et laboratoires', 'Healthcare · practices, centres and laboratories'),
+    eyebrow: b('Santé · médical et paramédical', 'Healthcare · medical and paramedical'),
     title: b('Moins de temps perdu à l’accueil.', 'Less time lost at reception.'),
     highlight: b('Plus de temps pour vos patients.', 'More time for your patients.'),
     lead: b('Rendez-vous, annulations, relances, équipe et charges : nous analysons l’organisation de votre structure de santé pour faire émerger trois priorités concrètes, sans toucher à l’acte médical.', 'Appointments, cancellations, follow-ups, team and costs: we analyse how your healthcare facility is organised to bring out three concrete priorities, without touching medical practice.'),
   },
-  audience: [b('Cabinets médicaux et dentaires', 'Medical and dental practices'), b('Centres de santé pluridisciplinaires', 'Multidisciplinary health centres'), b('Cliniques et centres de radiologie', 'Clinics and imaging centres'), b('Laboratoires d’analyses', 'Medical laboratories')],
+  audience: [b('Cabinets médicaux et dentaires', 'Medical and dental practices'), b('Centres de santé pluridisciplinaires', 'Multidisciplinary health centres'), b('Cliniques et centres de radiologie', 'Clinics and imaging centres'), b('Laboratoires d’analyses', 'Medical laboratories'), b('Cabinets paramédicaux : kinésithérapie, orthophonie, soins infirmiers', 'Paramedical practices: physiotherapy, speech therapy, nursing care')],
   challenges: {
     title: b('Les difficultés que nous entendons le plus souvent', 'The challenges we hear most often'),
     items: [

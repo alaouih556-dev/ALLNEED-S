@@ -82,12 +82,14 @@ try {
   /* 3. La présentation est réservée aux administrateurs : le compte commercial n'ouvre plus rien */
   x = await req('/api/sales/presentation', { cookie: sales })
   assert(x.status === 403, 'commercial : présentation refusée (réservée aux administrateurs)')
-  for (const path of ['/api/admin/orgs', '/api/admin/registrations', '/api/admin/sales-access', '/api/needs', '/api/diagnostics', '/api/notifications', '/api/admin/account-managers', '/api/staff/requests']) {
+  for (const path of ['/api/admin/orgs', '/api/admin/registrations', '/api/admin/sales-access', '/api/needs', '/api/diagnostics', '/api/crm/contacts', '/api/admin/account-managers', '/api/staff/requests']) {
     x = await req(path, { cookie: sales })
     assert(x.status === 403, `commercial : ${path} refusé (403)`)
   }
-  x = await req('/api/me/profile', { method: 'PATCH', cookie: sales, body: { name: 'Pirate' } })
-  assert(x.status === 403, 'commercial : profil partagé verrouillé')
+  // Le commercial est désormais une personne : il gère son profil et reçoit ses notifications.
+  x = await req('/api/me/profile', { method: 'PATCH', cookie: sales, body: { name: 'Commercial Terrain' } })
+  assert(x.status === 200, 'commercial : modifie son propre profil')
+  assert((await req('/api/notifications', { cookie: sales })).status === 200, 'commercial : ses notifications')
   x = await req('/api/me', { cookie: sales })
   assert(x.status === 200 && x.data.role === 'sales' && x.data.organization === null, 'commercial : /api/me sans entreprise rattachée')
 

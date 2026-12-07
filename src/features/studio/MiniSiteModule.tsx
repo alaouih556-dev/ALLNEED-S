@@ -8,27 +8,43 @@ import { Chips, DocumentPreview, ErrorLine, GenerateButton, ModuleHeader, Provid
 
 const STAGES: Array<[SiteJobStage, string]> = [['queued', 'Démarrage'], ['content', 'Contenu (Gemini)'], ['images', 'Photos'], ['render', 'Aperçu'], ['done', 'Prêt']]
 
-/** Suivi réel d'une génération en arrière-plan : étape, détail du fournisseur, durée écoulée. */
-function JobProgress({ job }: { job: SiteJob }) {
+export const jobActive = (job: SiteJob | null | undefined) => Boolean(job && (job.active ?? (job.status === 'running' || job.status === 'queued')))
+
+/**
+ * Suivi réel d'une génération : statut, étape et durée lus sur le serveur (état enregistré), jamais simulés.
+ * Le chronomètre part de startedAt (corrigé du décalage d'horloge) et s'arrête dès que la tâche est terminée, échouée ou annulée.
+ */
+function JobProgress({ job, onCancel, onRetry, busy }: { job: SiteJob; onCancel: () => void; onRetry: () => void; busy: boolean }) {
+  const active = jobActive(job)
   const [now, setNow] = useState(Date.now())
-  useEffect(() => { if (job.status !== 'running') return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [job.status])
-  const end = job.status === 'running' ? now : Date.parse(job.completedAt || job.updatedAt)
-  const seconds = Math.max(0, Math.round((end - Date.parse(job.createdAt)) / 1000))
+  useEffect(() => { if (!active) return; setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [active, job.id])
+  const skew = job.serverNow ? Date.parse(job.serverNow) - Date.now() : 0
+  const start = Date.parse(job.startedAt || job.createdAt)
+  const end = active ? now + skew : Date.parse(job.completedAt || job.updatedAt)
+  const seconds = Math.max(0, Math.round((end - start) / 1000))
   const reached = new Set(job.stages.map((item) => item.stage))
   const currentIndex = STAGES.findIndex(([key]) => key === job.stage)
+  const failed = job.status === 'failed'
+  const cancelled = job.status === 'cancelled'
+  const title = failed ? 'Génération échouée' : cancelled ? 'Génération annulée' : job.status === 'completed' ? 'Aperçu prêt' : job.status === 'queued' && job.retryAt ? 'Nouvel essai programmé' : job.stageLabel || 'Génération en cours'
   return (
-    <div className={cn('st-job', job.status === 'failed' && 'is-failed', job.status === 'completed' && 'is-done')} role="status" aria-live="polite">
+    <div className={cn('st-job', (failed || cancelled) && 'is-failed', job.status === 'completed' && 'is-done')} role="status" aria-live="polite">
       <div className="st-job-head">
-        {job.status === 'running' ? <Loader2 size={16} className="animate-spin" /> : job.status === 'failed' ? <XCircle size={16} /> : <Check size={16} />}
-        <b>{job.status === 'failed' ? 'Génération échouée' : job.status === 'completed' ? 'Aperçu prêt' : job.stageLabel || 'Génération en cours'}</b>
-        <span className="st-job-time">{seconds} s</span>
+        {active ? <Loader2 size={16} className="animate-spin" /> : failed || cancelled ? <XCircle size={16} /> : <Check size={16} />}
+        <b>{title}</b>
+        <span className="st-job-time">{seconds} s{job.attempts ? ` · tentative ${job.attempts}/${job.maxAttempts ?? 2}` : ''}</span>
       </div>
-      <div className="st-job-bar" aria-hidden="true"><i style={{ width: `${job.status === 'failed' ? 100 : job.progress ?? 0}%` }} /></div>
       <ol className="st-job-steps">
-        {STAGES.map(([key, label], index) => <li key={key} className={cn(reached.has(key) && 'is-reached', index === currentIndex && job.status === 'running' && 'is-current')}>{label}</li>)}
+        {STAGES.map(([key, label], index) => <li key={key} className={cn(reached.has(key) && 'is-reached', index === currentIndex && active && 'is-current')}>{label}</li>)}
       </ol>
-      {job.status === 'failed' ? <p className="st-job-detail text-red-700">{job.error}</p> : job.detail ? <p className="st-job-detail">{job.detail}</p> : null}
-      {job.status === 'running' ? <p className="st-job-note">Vous pouvez quitter cette page : la génération continue et l’aperçu vous attendra ici.</p> : null}
+      {failed || cancelled ? <p className="st-job-detail text-red-700">{job.error}</p> : job.detail ? <p className="st-job-detail">{job.detail}</p> : null}
+      {active ? <p className="st-job-note">{job.driver === 'request' ? 'Gardez cette page ouverte : la génération avance tant qu’elle est affichée. Si vous la fermez, elle reprendra à votre retour.' : 'Vous pouvez quitter cette page : le serveur poursuit la génération et l’aperçu vous attendra ici.'}</p> : null}
+      {active || job.canRetry ? (
+        <div className="st-job-actions">
+          {active && job.canCancel !== false ? <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}><XCircle size={14} />Annuler la génération</Button> : null}
+          {!active && job.canRetry ? <Button size="sm" onClick={onRetry} disabled={busy}><RefreshCcw size={14} />Relancer la génération</Button> : null}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -49,7 +65,8 @@ export function MiniSiteModule() {
   const imageReady = useProviderReady(['magnific'])
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((prev) => ({ ...prev, [key]: value }))
   const [job, setJob] = useState<SiteJob | null>(null)
-  const jobRunning = job?.status === 'running'
+  const jobRunning = jobActive(job)
+  const [jobBusy, setJobBusy] = useState(false)
   const finished = useRef<string | null>(null)
 
   useEffect(() => { api<MiniSite[]>(`/api/studio/profiles/${profile.id}/sites`).then((list) => { setSites(list); if (!selectedId && list[0]) setSelectedId(list[0].id) }).catch((cause) => setError(errorMessage(cause))) }, [profile.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,17 +74,49 @@ export function MiniSiteModule() {
 
   const upsert = useCallback((site: MiniSite) => { setCurrent(site); setSites((rows) => [site, ...(rows || []).filter((row) => row.id !== site.id)]); setSelectedId(site.id) }, [setSelectedId])
 
-  // Reprise : une génération lancée avant de quitter la page est retrouvée et suivie.
-  useEffect(() => { api<SiteJob[]>(`/api/studio/profiles/${profile.id}/jobs`).then((list) => { const active = list.find((item) => item.status === 'running'); if (active) setJob(active) }).catch(() => undefined) }, [profile.id])
-  // Suivi par interrogation tant que la tâche tourne côté serveur.
+  // Reprise : une génération lancée avant de quitter la page (ou d'actualiser) est retrouvée et suivie.
+  useEffect(() => { api<SiteJob[]>(`/api/studio/profiles/${profile.id}/jobs`).then((list) => { const active = list.find((item) => jobActive(item)); if (active) setJob(active) }).catch(() => undefined) }, [profile.id])
+  const jobId = job?.id
+  const driver = job?.driver
+  // Lecture de l'état enregistré toutes les 2 s tant que la tâche est active.
   useEffect(() => {
-    if (!job || job.status !== 'running') return
+    if (!jobId || !jobRunning) return
     let stop = false
-    const timer = setTimeout(async () => {
-      try { const next = await api<SiteJob>(`/api/studio/jobs/${job.id}`); if (!stop) setJob(next) } catch { if (!stop) setJob({ ...job }) }
-    }, 2000)
+    const tick = async () => {
+      try { const next = await api<SiteJob>(`/api/studio/jobs/${jobId}`); if (!stop) setJob(next) } catch { /* réseau : on réessaie au prochain tour */ }
+      if (!stop) timer = window.setTimeout(tick, 2000)
+    }
+    let timer = window.setTimeout(tick, 2000)
     return () => { stop = true; clearTimeout(timer) }
-  }, [job])
+  }, [jobId, jobRunning])
+  // Hébergement serverless : rien ne tourne après une réponse HTTP, la page fait avancer la tâche étape par étape.
+  useEffect(() => {
+    if (!jobId || !jobRunning) return
+    let stop = false
+    const loop = async () => {
+      while (!stop) {
+        try {
+          const next = await postJson<SiteJob>(`/api/studio/jobs/${jobId}/run`, {})
+          if (stop) return
+          setJob(next)
+          if (!jobActive(next)) return
+        } catch { /* réseau : nouvel essai */ }
+        await new Promise((done) => setTimeout(done, driver === 'request' ? 1500 : 10_000))
+      }
+    }
+    void loop()
+    return () => { stop = true }
+  }, [jobId, jobRunning, driver])
+  const cancelJob = async () => {
+    if (!job) return
+    setJobBusy(true)
+    try { setJob(await postJson<SiteJob>(`/api/studio/jobs/${job.id}/cancel`, {})) } catch (cause) { setError(errorMessage(cause)) } finally { setJobBusy(false) }
+  }
+  const retryJob = async () => {
+    if (!job) return
+    setJobBusy(true)
+    try { const { job: next } = await postJson<{ job: SiteJob }>(`/api/studio/jobs/${job.id}/retry`, {}); setJob(next) } catch (cause) { setError(errorMessage(cause)) } finally { setJobBusy(false) }
+  }
   useEffect(() => {
     if (!job || job.status !== 'completed' || !job.websiteId || finished.current === job.id) return
     finished.current = job.id
@@ -99,7 +148,7 @@ export function MiniSiteModule() {
             <GenerateButton busy={create.busy || (jobRunning && job?.mode === 'create')} disabled={jobRunning || !textReady || !form.sections.length || (form.generateImages && !imageReady)} onClick={() => void run()}>{current ? 'Créer un nouveau site' : 'Générer le mini-site'}</GenerateButton>
             <ErrorLine error={create.error} />
           </div>
-          {job && (job.mode === 'create' || !current) ? <JobProgress job={job} /> : null}
+          {job && (job.mode === 'create' || !current) ? <JobProgress job={job} onCancel={() => void cancelJob()} onRetry={() => void retryJob()} busy={jobBusy} /> : null}
         </div>
       </Panel>
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -122,7 +171,7 @@ export function MiniSiteModule() {
                 {regen.busy ? <span className="inline-flex items-center gap-1.5 text-xs text-ink-500"><RefreshCcw size={13} className="animate-spin" />Nouvelle version en préparation…</span> : null}
               </div>
               <ErrorLine error={regen.error} />
-              {job && job.mode !== 'create' && job.websiteId === current.id ? <JobProgress job={job} /> : null}
+              {job && job.mode !== 'create' && job.websiteId === current.id ? <JobProgress job={job} onCancel={() => void cancelJob()} onRetry={() => void retryJob()} busy={jobBusy} /> : null}
               <DocumentPreview key={`${current.id}-${current.currentVersion}`} url={`${current.previewUrl}?v=${current.currentVersion}`} downloadUrl={`${current.downloadUrl}&v=${current.currentVersion}`} title={`Aperçu de ${current.name}`} height={720} />
               <p className="text-xs text-ink-500">Aperçu privé et isolé : ce n’est pas un site publié. Pour une mise en ligne, demandez un « Site Web Professionnel ».</p>
             </div>

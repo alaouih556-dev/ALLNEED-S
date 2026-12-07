@@ -6,7 +6,7 @@ import { addDays, crmGet, crmSend, errorText, fromLocalInput, localDay, statusOp
 
 /* ---------- Contact ---------- */
 /** Nom d'un membre du CRM avec son rôle, pour les listes d'assignation. */
-export const crmMemberLabel = (member: { name: string; role?: string }) => `${member.name}${member.role === 'admin' ? ' · Administrateur' : member.role === 'crm' ? ' · CRM' : member.role === 'agent' ? ' · Agent' : ''}`
+export const crmMemberLabel = (member: { name: string; role?: string }) => `${member.name}${member.role === 'admin' ? ' · Administrateur' : member.role === 'crm' || member.role === 'agent' ? ' · Agent CRM' : ''}`
 
 export function ContactModal({ contact, defaultDatabaseId, onClose, onSaved }: { contact: Contact | null; defaultDatabaseId?: string; onClose: () => void; onSaved: (c: Contact) => void }) {
   const { me, lookups } = useCrm()
@@ -179,7 +179,7 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
   const endFrom = (start: string) => { const [h, m] = start.split(':').map(Number); const t = Math.min(23 * 60 + 59, h * 60 + m + duration); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
   const [picked, setPicked] = useState<Contact | null>(contact || null)
   const start0 = appointment?.start || defaultStart || '10:00'
-  const [form, setForm] = useState({ title: appointment?.title || '', date: appointment?.date || defaultDate || addDays(localDay(), 1), start: start0, end: appointment?.end || endFrom(start0), type: appointment?.type || me?.appointmentTypes[0] || '', status: appointment?.status || 'pending', agentId: appointment?.agentId || contact?.agentId || '', address: appointment?.address ?? contact?.address ?? '', city: appointment?.city ?? contact?.city ?? '', region: appointment?.region ?? contact?.region ?? '', notes: appointment?.notes || '' })
+  const [form, setForm] = useState({ title: appointment?.title || '', date: appointment?.date || defaultDate || addDays(localDay(), 1), start: start0, end: appointment?.end || endFrom(start0), type: appointment?.type || me?.appointmentTypes[0] || '', status: appointment?.status || 'pending', agentId: appointment?.agentId || contact?.agentId || '', commercialId: appointment?.commercialId || '', address: appointment?.address ?? contact?.address ?? '', city: appointment?.city ?? contact?.city ?? '', region: appointment?.region ?? contact?.region ?? '', notes: appointment?.notes || '', meetingMode: appointment?.meetingMode || 'physical', requirements: appointment?.requirements || '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }))
@@ -191,7 +191,7 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
     if (!form.start || !form.end || form.end <= form.start) { setError('L’heure de fin doit suivre l’heure de début.'); return }
     setBusy(true)
     setError('')
-    const body: Record<string, unknown> = { ...form, status: statusOverride || form.status }
+    const body: Record<string, unknown> = { ...form, status: statusOverride || form.status, commercialId: form.commercialId || null }
     if (!isAdmin) delete body.agentId
     else body.agentId = form.agentId || null
     try {
@@ -230,12 +230,18 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
             <Field label="Fin" required><Input type="time" value={form.end} onChange={(e) => set('end', e.target.value)} /></Field>
             <Field label="Statut"><Select value={form.status} onChange={(e) => set('status', e.target.value)}>{statuses.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
             {isAdmin ? <Field label="Agent"><Select value={form.agentId} onChange={(e) => set('agentId', e.target.value)}><option value="">Non assigné</option>{(lookups?.agents || []).filter((a) => a.active).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field> : null}
+            <CommercialPicker appointmentId={appointment?.id} contactId={appointment?.contactId || picked?.id} mode={form.meetingMode} city={form.city} date={form.date} start={form.start} end={form.end} value={form.commercialId} onChange={(v) => set('commercialId', v)} />
             <Field label="Adresse" className={isAdmin ? '' : 'sm:col-span-2'}><Input value={form.address} onChange={(e) => set('address', e.target.value)} maxLength={240} /></Field>
             <Field label="Ville"><Input value={form.city} onChange={(e) => set('city', e.target.value)} maxLength={100} /></Field>
             <Field label="Région"><Input value={form.region} onChange={(e) => set('region', e.target.value)} maxLength={100} /></Field>
           </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Type de rencontre"><Select value={form.meetingMode} onChange={(e) => set('meetingMode', e.target.value)}><option value="physical">Présentiel</option><option value="online">En ligne</option></Select></Field>
+            <Field label="Besoins du prospect" className="sm:col-span-2" hint="Transmis au commercial"><Textarea rows={2} value={form.requirements} onChange={(e) => set('requirements', e.target.value)} maxLength={4000} /></Field>
+          </div>
           <Field label="Notes"><Textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} maxLength={4000} /></Field>
         </fieldset>
+        {appointment?.commercialId ? <CommercialFollowUp appointment={appointment} canEdit={canEdit} onSaved={(a) => { onSaved(a); onClose() }} /> : null}
         {appointment?.history?.length ? (
           <details className="rounded-xl border border-ink-100 p-3 text-sm">
             <summary className="cursor-pointer font-semibold text-ink-800">Historique ({appointment.history.length})</summary>
@@ -248,5 +254,100 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** Suivi saisi par le commercial (lecture seule côté CRM). Ses notes privées ne sont jamais transmises. */
+function CommercialFollowUp({ appointment: a, canEdit, onSaved }: { appointment: Appointment; canEdit: boolean; onSaved: (a: Appointment) => void }) {
+  const [busy, setBusy] = useState(false)
+  const notify = useNotify()
+  const rows: Array<[string, string]> = [
+    ['Étape commerciale', a.salesStageLabel || '—'],
+    ['Rencontre démarrée', a.meetingStartedAt ? new Date(a.meetingStartedAt).toLocaleString('fr-FR') : ''],
+    ['Terminé à', a.actualEnd ? `${a.actualEnd} (prévu jusqu’à ${a.end})` : ''],
+    ['Compte rendu', a.meetingSummary || ''],
+    ['Abonnement choisi', a.proposal ? `${[a.proposal.saas ? 'Espace métier SaaS' : '', a.proposal.needsPlan ? `Besoins ${a.proposal.needsPlanName || a.proposal.needsPlan}` : '', a.proposal.offerCode ? `Accompagnement ${a.proposal.offerCode}` : ''].filter(Boolean).join(' + ')}${a.proposal.monthlyTotal ? ` · ${a.proposal.monthlyTotal} MAD / mois` : ''}${a.proposal.offerCode ? ` · offre ${a.proposal.offerPrice} MAD` : ''}` : ''],
+    ['Besoins identifiés', a.discoveredNeeds || ''],
+    ['Relance prévue le', a.followUpAt ? new Date(`${a.followUpAt}T12:00:00`).toLocaleDateString('fr-FR') : ''],
+    ['Motif de la perte', a.lostReason || ''],
+  ].filter(([, v]) => v) as Array<[string, string]>
+  const req = a.rescheduleRequest
+  return (
+    <div className="rounded-xl border border-ink-100 p-4 text-sm">
+      <p className="mb-2 font-semibold text-ink-900">Suivi du commercial{a.commercialName ? ` · ${a.commercialName}` : ''}</p>
+      {req?.status === 'open' ? (
+        <Alert tone="warning" className="mb-3">
+          Demande de report : {req.reason}{req.proposedDate ? ` (proposé : ${new Date(`${req.proposedDate}T12:00:00`).toLocaleDateString('fr-FR')}${req.proposedStart ? ` à ${req.proposedStart}` : ''})` : ''}. Changez la date ou le commercial ci-dessus, ou marquez la demande comme traitée.
+          {canEdit ? <div className="mt-2"><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { onSaved(await crmSend<Appointment>(`/appointments/${a.id}`, 'PATCH', { rescheduleHandled: true })); notify('Demande de report traitée') } catch (e) { alert(errorText(e)) } finally { setBusy(false) } }}>Marquer comme traitée</Button></div> : null}
+        </Alert>
+      ) : null}
+      {rows.length ? <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[180px_minmax(0,1fr)]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-ink-500">{k}</dt><dd className="whitespace-pre-line text-ink-900">{v}</dd></div>)}</dl> : <p className="text-ink-500">Le commercial n’a encore rien saisi.</p>}
+    </div>
+  )
+}
+
+type CommercialOption = {
+  id: string; name: string; state: 'available' | 'busy' | 'no_slot' | 'out_of_zone' | 'too_far' | null
+  distanceKm?: number | null; travelMin?: number; gapMin?: number; after?: string; before?: string; placeLabel?: string; radiusKm?: number | null; from?: 'slot' | 'previous'; sameCity?: boolean | null
+  slots: Array<{ start: string; end: string; place: { label: string; radiusKm: number } | null }>
+}
+type CommercialPayload = { rows: CommercialOption[]; recommendedId: string | null; location: { known: boolean; online: boolean; city: string }; travelSpeedKmh: number }
+const km = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`
+function stateText(r: CommercialOption) {
+  if (r.state === 'busy') return 'déjà un rendez-vous'
+  if (r.state === 'no_slot') return 'pas disponible'
+  if (r.state === 'out_of_zone') return `hors zone, à ${km(r.distanceKm ?? 0)} de « ${r.placeLabel} »`
+  if (r.state === 'too_far') return `trajet impossible : ${km(r.distanceKm ?? 0)} ${r.after ? `après son RDV de ${r.after}` : `avant son RDV de ${r.before}`}`
+  if (r.state === 'available' && r.distanceKm !== null && r.distanceKm !== undefined) return `à ${km(r.distanceKm)}${r.from === 'previous' ? ' de son RDV précédent' : r.placeLabel ? ` de « ${r.placeLabel} »` : ''}`
+  if (r.state === 'available' && r.sameCity) return 'même ville'
+  return ''
+}
+
+/**
+ * Commercial terrain à qui confier la visite. Le serveur ne propose que ceux qui sont libres, dans leur zone
+ * de déplacement et capables d'arriver à temps ; ils sont classés du plus proche au plus éloigné et le plus
+ * proche est présélectionné tant que l'agent n'a pas fait d'autre choix.
+ */
+function CommercialPicker({ appointmentId, contactId, mode, city, date, start, end, value, onChange }: { appointmentId?: string; contactId?: string; mode: string; city: string; date: string; start: string; end: string; value: string; onChange: (v: string) => void }) {
+  const [data, setData] = useState<CommercialPayload | null>(null)
+  const [error, setError] = useState('')
+  const [manual, setManual] = useState(Boolean(appointmentId))
+  useEffect(() => {
+    let live = true
+    const timer = window.setTimeout(() => {
+      crmGet<CommercialPayload>('/commercials', { date, start, end, appointmentId, contactId, mode, city })
+        .then((r) => {
+          if (!live) return
+          setData(r); setError('')
+          if (!manual && r.recommendedId && r.recommendedId !== value) onChange(r.recommendedId)
+        })
+        .catch((e) => { if (live) setError(errorText(e)) })
+    }, 250)
+    return () => { live = false; window.clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, start, end, appointmentId, contactId, mode, city, manual])
+  const rows = data?.rows
+  const selected = rows?.find((r) => r.id === value)
+  const available = rows?.filter((r) => r.state === 'available').length ?? 0
+  const located = data ? (data.location.online ? 'Rendez-vous en ligne : la distance n’est pas prise en compte.' : data.location.known ? `Classés du plus proche au plus éloigné (trajet estimé à ${data.travelSpeedKmh} km/h).` : 'Ce contact n’a pas de position enregistrée : la distance ne peut pas être calculée.') : ''
+  const hint = error ? error
+    : !rows ? 'Chargement des disponibilités…'
+    : rows.length === 0 ? 'Aucun commercial terrain n’a encore de compte.'
+    : selected && selected.state !== 'available' ? `${selected.name} : ${stateText(selected)}. Choisissez un autre commercial.`
+    : available ? `${available} commercial(aux) disponible(s). ${located}${selected && data?.recommendedId === selected.id && !manual ? ' Le plus proche est présélectionné.' : ''}` : 'Aucun commercial disponible et assez proche sur ce créneau : changez l’horaire ou laissez vide.'
+  return (
+    <Field label="Commercial terrain" hint={hint}>
+      <Select value={value} onChange={(e) => { setManual(true); onChange(e.target.value) }}>
+        <option value="">Aucun pour l’instant</option>
+        {(rows || []).map((r) => {
+          const detail = stateText(r)
+          return (
+            <option key={r.id} value={r.id} disabled={r.state !== 'available' && r.id !== value}>
+              {r.id === data?.recommendedId ? '★ ' : ''}{r.name}{detail ? ` (${detail})` : ''}{r.state === 'no_slot' && r.slots.length ? ` · ${r.slots.map((x) => `${x.start}–${x.end}`).join(', ')}` : ''}
+            </option>
+          )
+        })}
+      </Select>
+    </Field>
   )
 }

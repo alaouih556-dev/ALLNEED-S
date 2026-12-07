@@ -25,6 +25,8 @@ type Registration = {
   conciergeId?: string | null
   concierge?: Concierge | null
   createdAt: string
+  source?: string
+  commercialProposal?: { saas: boolean; needsPlan: string | null; needsPlanName: string | null; offerCode: string | null; monthlyTotal: number; offerPrice: number; note: string } | null
 }
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -190,6 +192,12 @@ function AdminRegistrations() {
                       {item.appointmentDate ? <span className="inline-flex items-center gap-1"><CalendarClock size={12} />{new Date(item.appointmentDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} {item.appointmentSlot}{item.appointmentStatus === 'valide' ? ' · confirmé' : ' · à confirmer'}</span> : null}
                       {item.concierge ? <span className="inline-flex items-center gap-1 font-medium text-ink-700"><UsersRound size={12} />{item.concierge.name}</span> : null}
                     </div>
+                    {item.source === 'commercial' ? (
+                      <p className="mt-2 text-xs text-ink-700">
+                        <b className="text-ink-900">Signé par un commercial</b>
+                        {item.commercialProposal ? <> · formule choisie : {[item.commercialProposal.saas ? 'Espace métier SaaS' : '', item.commercialProposal.needsPlan ? `Besoins ${item.commercialProposal.needsPlanName || item.commercialProposal.needsPlan}` : '', item.commercialProposal.offerCode ? `Accompagnement ${item.commercialProposal.offerCode}` : ''].filter(Boolean).join(' + ')}{item.commercialProposal.monthlyTotal ? ` · ${item.commercialProposal.monthlyTotal} MAD / mois` : ''}{item.commercialProposal.offerCode ? ` · offre ${item.commercialProposal.offerPrice} MAD` : ''}{item.commercialProposal.note ? ` · ${item.commercialProposal.note}` : ''}</> : null}
+                      </p>
+                    ) : null}
                     {item.assessment?.length ? (
                       <details className="mt-2 text-xs text-ink-600">
                         <summary className="cursor-pointer font-semibold text-ink-700">Réponses sur l’activité ({item.assessment.length})</summary>

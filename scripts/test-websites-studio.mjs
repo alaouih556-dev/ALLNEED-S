@@ -73,7 +73,7 @@ const fake = createServer(async (req, res) => {
 })
 await new Promise((resolve) => fake.listen(FAKE, '127.0.0.1', resolve))
 
-const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}`, GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-test-model', GEMINI_FALLBACK_MODELS: 'gemini-test-fallback', GEMINI_RPM: '60', GEMINI_TIMEOUT_MS: '5000', GEMINI_API_BASE: `http://127.0.0.1:${FAKE}` }
+const env = { ...process.env, PORT: String(API), ALLNEEDS_DATA_DIR: dir, ALLNEEDS_FRONTEND_ORIGIN: origin, ALLNEEDS_PUBLIC_URL: origin, ALLNEEDS_SESSION_SECRET: randomBytes(32).toString('hex'), MAGNIFIC_API_KEY: 'fake-test-key', MAGNIFIC_API_BASE: `http://127.0.0.1:${FAKE}`, GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-test-model', GEMINI_FALLBACK_MODELS: 'gemini-test-fallback', GEMINI_RPM: '60', GEMINI_TIMEOUT_MS: '5000', STUDIO_SITE_TIMEOUT_MS: '10000', GEMINI_API_BASE: `http://127.0.0.1:${FAKE}` }
 for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'NODE_ENV', 'VERCEL', 'EMAIL_HOST', 'ALLNEEDS_ADMIN_PASSWORD', 'ALLNEEDS_SALES_PASSWORD']) delete env[key]
 const backend = spawn(process.execPath, ['backend/server.mjs'], { env, stdio: 'ignore' })
 for (let i = 0; i < 80; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break } catch {} await new Promise((done) => setTimeout(done, 100)) }
@@ -84,7 +84,7 @@ const check = (label, ok) => { if (ok) passed++; else { failed++; console.log(`F
 async function waitJob(who, job, timeoutMs = 60_000) {
   const end = Date.now() + timeoutMs
   let current = job
-  while (current?.status === 'running' && Date.now() < end) { await new Promise((done) => setTimeout(done, 150)); current = (await call(who, 'GET', `/api/studio/jobs/${job.id}`)).data }
+  while ((current?.status === 'running' || current?.status === 'queued') && Date.now() < end) { await new Promise((done) => setTimeout(done, 150)); current = (await call(who, 'GET', `/api/studio/jobs/${job.id}`)).data }
   return current
 }
 async function siteFrom(who, path, body) {
@@ -314,7 +314,7 @@ try {
   /* Mini-site */
   const siteRun = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })
   const site = siteRun.site
-  check('site job: answered immediately with 202 and a running job', siteRun.started.status === 202 && siteRun.started.data.job.status === 'running' && siteRun.started.data.job.stage)
+  check('site job: answered immediately with 202 and a persisted queued job', siteRun.started.status === 202 && siteRun.started.data.job.status === 'queued' && siteRun.started.data.job.active === true && siteRun.started.data.job.stage)
   check('site job: real stages recorded up to the preview', siteRun.job.status === 'completed' && ['queued', 'content', 'images', 'render', 'done'].every((stage) => siteRun.job.stages.some((item) => item.stage === stage)) && siteRun.job.progress === 100)
   check('site: created with version 1', site.status === 200 && site.data.currentVersion === 1)
   check('site job: same submission returns the same job', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w1', style: 'auto' })).data.job.id === siteRun.job.id)
@@ -352,26 +352,27 @@ try {
   geminiPlan.push({ status: 404, reason: 'NOT_FOUND', message: 'model not found' })
   geminiModels.length = 0
   const fellBack = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-404' })
-  check('gemini 404: no retry, falls back to the free fallback model', fellBack.job.status === 'completed' && geminiModels.join(',') === 'gemini-test-model,gemini-test-fallback' && fellBack.job.model === 'gemini-test-fallback' && fellBack.job.fallbackFrom === 'gemini-test-model')
-  geminiPlan.push({ delay: 5600 })
+  // Site : modèle configuré uniquement (pas de changement de modèle sans preuve), 404 = configuration à corriger.
+  check('gemini 404: site job fails clearly, no retry, no model switch', fellBack.job.status === 'failed' && fellBack.job.errorCode === 'PROVIDER_MODEL' && geminiModels.join(',') === 'gemini-test-model')
+  geminiPlan.push({ delay: 10_600 })
   geminiModels.length = 0
   const slow = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-slow' })
-  check('gemini timeout: aborted at GEMINI_TIMEOUT_MS, fallback model answers', slow.job.status === 'completed' && geminiModels.join(',') === 'gemini-test-model,gemini-test-fallback')
+  check('gemini timeout: aborted at STUDIO_SITE_TIMEOUT_MS, second attempt answers', slow.job.status === 'completed' && slow.job.attempts === 2 && geminiModels.join(',') === 'gemini-test-model,gemini-test-model')
   for (const [status, reason, code] of [[401, 'UNAUTHENTICATED', 'PROVIDER_AUTH'], [403, 'PERMISSION_DENIED', 'PROVIDER_FORBIDDEN']]) {
     geminiPlan.push({ status, reason, message: 'denied AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345' })
     geminiModels.length = 0
     const denied = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: `w-${status}` })
     check(`gemini ${status}: failed as ${code}, no retry, no fallback, no generated site`, denied.job.status === 'failed' && denied.job.errorCode === code && geminiModels.length === 1 && !denied.job.output)
   }
-  geminiPlan.push({ status: 400, reason: 'INVALID_ARGUMENT', message: 'bad schema' }, { status: 400, reason: 'INVALID_ARGUMENT', message: 'bad schema' })
+  geminiPlan.push({ status: 400, reason: 'INVALID_ARGUMENT', message: 'bad schema' })
   const bad = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-400' })
   check('gemini 400: reported as PROVIDER_REJECTED', bad.job.status === 'failed' && bad.job.errorCode === 'PROVIDER_REJECTED')
-  geminiPlan.push(...[0, 1, 2, 3, 4, 5].map(() => ({ status: 500, reason: 'INTERNAL', message: 'internal' })))
+  geminiPlan.push(...[0, 1].map(() => ({ status: 500, reason: 'INTERNAL', message: 'internal' })))
   geminiModels.length = 0
   const down = await siteFrom('ownerA', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-500' }, )
-  check('gemini 500: limited retries (3 per model) then a clear failure', down.job.status === 'failed' && down.job.errorCode === 'PROVIDER_ERROR' && geminiModels.length === 6)
+  check('gemini 500: two attempts at most, then a clear failure', down.job.status === 'failed' && down.job.errorCode === 'PROVIDER_ERROR' && down.job.attempts === 2 && geminiModels.length === 2)
   const adminView = (await call('admin', 'GET', `/api/studio/jobs/${down.job.id}`)).data
-  check('admin sees provider diagnostics (status, model, duration), never the key', adminView.diagnostics?.attempts?.length === 6 && adminView.diagnostics.attempts.every((a) => a.status === 500 && a.model && typeof a.ms === 'number') && !JSON.stringify(adminView).includes('fake-gemini-key'))
+  check('admin sees provider diagnostics (status, model, duration), never the key', adminView.diagnostics?.attempts?.length >= 1 && adminView.diagnostics.attempts.every((a) => a.status === 500 && a.model && typeof a.ms === 'number') && !JSON.stringify(adminView).includes('fake-gemini-key'))
   const deniedJob = (await call('admin', 'GET', '/api/studio/admin/activity')).data.recent.find((item) => item.errorCode === 'PROVIDER_AUTH')
   check('provider message logged with the key masked', Boolean(deniedJob) && !JSON.stringify(deniedJob).includes('AIzaSyFAKE') && JSON.stringify(deniedJob).includes('clé masquée'))
   check('client does not receive raw diagnostics', !('diagnostics' in (await call('ownerA', 'GET', `/api/studio/jobs/${down.job.id}`)).data))
@@ -379,7 +380,7 @@ try {
   const first = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-dup1' })
   const second = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/sites`, { submissionKey: 'w-dup2' })
   check('duplicate generation while one runs returns the running job', first.data.job.id === second.data.job.id)
-  check('running job listed for resume after navigation', (await call('ownerA', 'GET', `/api/studio/profiles/${pid}/jobs`)).data.some((item) => item.id === first.data.job.id && item.status === 'running'))
+  check('running job listed for resume after navigation', (await call('ownerA', 'GET', `/api/studio/profiles/${pid}/jobs`)).data.some((item) => item.id === first.data.job.id && item.active === true))
   check('duplicate job finishes once', (await waitJob('ownerA', first.data.job)).status === 'completed')
   check('site: earlier version still viewable', (await call('ownerA', 'GET', `${site.data.previewUrl}?v=1`)).status === 200)
   check('site: download as HTML file', /attachment/.test((await fetch(`${base}${site.data.downloadUrl}`, { headers: { cookie: cookies.ownerA } })).headers.get('content-disposition') || ''))

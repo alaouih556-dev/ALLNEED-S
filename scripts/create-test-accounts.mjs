@@ -51,8 +51,8 @@ const done = (role, label, email, password, space, note = '') => { results.push(
 const exists = (role, label, email, space) => { results.push({ role, label, email, password: '(inchangé : compte déjà existant)', space, note: 'déjà existant' }); console.log(`= ${label.padEnd(26)} ${email}  (déjà existant, conservé)`) }
 const fail = (label, e) => { results.push({ role: '', label, email: '', password: '', space: '', note: `ÉCHEC : ${e.message}` }); console.log(`✗ ${label} : ${e.message}`) }
 
-/* 1. Comptes CRM (mot de passe direct) : administrateur, agent, rôle CRM */
-for (const [role, label, space] of [['admin', 'Administrateur', '/admin et /crm'], ['agent', 'Agent CRM', '/crm'], ['crm', 'CRM', '/crm']]) {
+/* 1. Comptes CRM (mot de passe direct) : administrateur et Agent CRM (rôle « crm ») */
+for (const [role, label, space] of [['admin', 'Administrateur', '/admin et /crm'], ['crm', 'Agent CRM', '/crm']]) {
   const email = `test.${role}@${DOMAIN}`, password = newPassword()
   try {
     const r = await call('/api/crm/users', { method: 'POST', cookie: admin, body: { name: `Test ${label}`, email, role, password } })

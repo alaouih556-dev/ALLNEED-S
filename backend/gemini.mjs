@@ -44,17 +44,20 @@ function log(entry) {
 /* ---------- Cadence du niveau gratuit ---------- */
 const recentCalls = new Map() // modèle -> horodatages des appels de la dernière minute
 const cooldownUntil = new Map() // modèle -> fin de la pause imposée après un 429
-async function respectQuota(model, rpm, onWait) {
+async function respectQuota(model, rpm, onWait, noWait = false) {
   const pause = (cooldownUntil.get(model) || 0) - Date.now()
   if (pause > 60_000) throw httpError(429, `quota Gemini atteint pour ${model} (niveau gratuit) : réessayez dans ${Math.ceil(pause / 60_000)} min`, 'QUOTA', { retryable: false, providerStatus: 429 })
-  if (pause > 0) { onWait?.(pause); await sleep(pause) }
+  const waitOrThrow = async (wait) => {
+    if (noWait) throw httpError(429, `cadence du niveau gratuit Gemini atteinte : nouvel essai dans ${Math.ceil(wait / 1000)} s`, 'QUOTA', { retryable: true, retryMs: wait, providerStatus: null, model, local: true })
+    onWait?.(wait)
+    await sleep(wait)
+  }
+  if (pause > 0) await waitOrThrow(pause)
   for (;;) {
     const now = Date.now()
     const calls = (recentCalls.get(model) || []).filter((at) => now - at < 60_000)
     if (calls.length < rpm) { calls.push(now); recentCalls.set(model, calls); return }
-    const wait = 60_000 - (now - calls[0]) + 50
-    onWait?.(wait)
-    await sleep(wait)
+    await waitOrThrow(60_000 - (now - calls[0]) + 50)
   }
 }
 /** Délai demandé par Google (RetryInfo) et nature du quota (minute ou journée). */
@@ -91,17 +94,45 @@ function providerError(status, body, model) {
 /** Attente exponentielle avec gigue : 2 s, 4 s, 8 s… plafonnée. */
 const backoff = (attempt, hint) => Math.min(30_000, Math.max(hint || 0, 2000 * 2 ** attempt) + Math.floor(Math.random() * 500))
 
-async function callModel({ base, key, model, body, timeoutMs, budgetEnd }) {
+/**
+ * Envoi + lecture complète de la réponse sous une échéance stricte. La minuterie est la nôtre (setTimeout actif) et
+ * la course rejette même si fetch ou la lecture du corps ignoraient l'annulation : un appel ne peut plus rester bloqué.
+ * `signal` (facultatif) permet d'annuler depuis l'extérieur (bouton « Annuler »).
+ */
+async function exchange({ url, init, timeout, signal, model, started }) {
+  const controller = new AbortController()
+  const onCancel = () => controller.abort(new Error('cancelled'))
+  if (signal?.aborted) onCancel()
+  signal?.addEventListener('abort', onCancel, { once: true })
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort(new Error('deadline'))
+      reject(httpError(504, `Gemini ne répond pas (délai de ${Math.round(timeout / 1000)} s dépassé, modèle ${model})`, 'PROVIDER_TIMEOUT', { model, providerStatus: null, retryable: true, fallback: true, durationMs: Date.now() - started }))
+    }, timeout)
+  })
+  const work = (async () => {
+    const response = await fetch(url, { ...init, signal: controller.signal })
+    const data = await response.json().catch(() => null)
+    return { response, data }
+  })()
+  work.catch(() => {}) // la course peut finir avant : pas de rejet non géré
+  try {
+    return await Promise.race([work, deadline])
+  } catch (error) {
+    if (error?.code) throw error
+    if (signal?.aborted) throw httpError(499, 'génération annulée', 'CANCELLED', { model, providerStatus: null, retryable: false, fallback: false, durationMs: Date.now() - started })
+    throw httpError(504, 'service Gemini injoignable', 'PROVIDER_UNREACHABLE', { model, providerStatus: null, providerMessage: scrub(error?.cause?.code || error?.message), retryable: true, fallback: true, durationMs: Date.now() - started })
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onCancel)
+  }
+}
+
+async function callModel({ base, key, model, body, timeoutMs, budgetEnd, signal }) {
   const started = Date.now()
   const timeout = Math.max(1000, Math.min(timeoutMs, budgetEnd - started))
-  let response
-  try {
-    response = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(timeout) })
-  } catch (error) {
-    const timedOut = error?.name === 'TimeoutError'
-    throw httpError(504, timedOut ? `Gemini ne répond pas (délai de ${Math.round(timeout / 1000)} s dépassé, modèle ${model})` : 'service Gemini injoignable', timedOut ? 'PROVIDER_TIMEOUT' : 'PROVIDER_UNREACHABLE', { model, providerStatus: null, providerMessage: scrub(error?.cause?.code || error?.message), retryable: !timedOut, fallback: true, durationMs: Date.now() - started })
-  }
-  const data = await response.json().catch(() => null)
+  const { response, data } = await exchange({ url: `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, init: { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' }, body }, timeout, signal, model, started })
   const durationMs = Date.now() - started
   if (!response.ok) throw Object.assign(providerError(response.status, data, model), { durationMs })
   if (data?.promptFeedback?.blockReason) throw httpError(422, 'Gemini a bloqué cette demande : reformulez les informations', 'BLOCKED', { model, providerStatus: 200, providerReason: data.promptFeedback.blockReason, retryable: false, fallback: false, durationMs })
@@ -120,10 +151,13 @@ async function callModel({ base, key, model, body, timeoutMs, budgetEnd }) {
  * une erreur portant `diagnostics` (modèles essayés, statuts HTTP, durées, message réel du fournisseur).
  * `onProgress({ model, attempt, phase, waitMs })` permet d'afficher l'étape réelle ; `budgetMs` borne la durée totale.
  */
-export async function geminiJson({ system, prompt, schema, maxOutputTokens = 4096, onProgress, budgetMs = 170_000, label = 'generation' }) {
+export async function geminiJson({ system, prompt, schema, maxOutputTokens = 4096, onProgress, budgetMs = 170_000, label = 'generation', maxAttempts = MAX_ATTEMPTS_PER_MODEL, useFallbacks = true, timeoutMs: timeoutOverride, signal, noQuotaWait = false }) {
   const key = (process.env.GEMINI_API_KEY || '').trim()
   if (!key) throw httpError(503, 'Le service IA n’est pas encore configuré. Veuillez contacter votre administrateur.', 'NOT_CONFIGURED')
-  const { model: primary, fallbacks, timeoutMs, rpm } = geminiConfig()
+  const config = geminiConfig()
+  const { model: primary, rpm } = config
+  const fallbacks = useFallbacks ? config.fallbacks : []
+  const timeoutMs = timeoutOverride ? Math.max(1000, Math.min(timeoutOverride, MAX_TIMEOUT_MS)) : config.timeoutMs
   const base = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },
@@ -136,18 +170,18 @@ export async function geminiJson({ system, prompt, schema, maxOutputTokens = 409
   const diagnostics = () => ({ configuredModel: primary, attempts, totalMs: Date.now() - started, promptChars: prompt.length + system.length })
   let last = null
   for (const model of [primary, ...fallbacks]) {
-    for (let attempt = 0; attempt < MAX_ATTEMPTS_PER_MODEL; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (Date.now() > budgetEnd - 2000) break
       try {
-        await respectQuota(model, rpm, (waitMs) => onProgress?.({ model, attempt: attempt + 1, phase: 'quota-wait', waitMs }))
+        await respectQuota(model, rpm, (waitMs) => onProgress?.({ model, attempt: attempt + 1, phase: 'quota-wait', waitMs }), noQuotaWait)
       } catch (error) {
-        attempts.push({ model, attempt: attempt + 1, status: 429, code: error.code, ms: 0, message: error.message })
+        attempts.push({ model, attempt: attempt + 1, status: error.providerStatus ?? null, code: error.code, ms: 0, message: error.message })
         last = error
         break
       }
       onProgress?.({ model, attempt: attempt + 1, phase: 'request', fallback: model !== primary })
       try {
-        const result = await callModel({ base, key, model, body, timeoutMs, budgetEnd })
+        const result = await callModel({ base, key, model, body, timeoutMs, budgetEnd, signal })
         attempts.push({ model, attempt: attempt + 1, status: 200, code: 'OK', ms: result.durationMs })
         log({ label, model, configuredModel: primary, status: 200, durationMs: result.durationMs, attempt: attempt + 1, outputTokens: result.usage?.candidatesTokenCount ?? null, finishReason: result.finishReason })
         return { value: result.value, model, finishReason: result.finishReason, fallbackFrom: model !== primary ? primary : null, diagnostics: diagnostics() }
@@ -156,7 +190,8 @@ export async function geminiJson({ system, prompt, schema, maxOutputTokens = 409
         attempts.push({ model, attempt: attempt + 1, status: error.providerStatus ?? null, code: error.code, ms: error.durationMs ?? null, message: error.providerMessage || error.message })
         log({ label, model, configuredModel: primary, status: error.providerStatus ?? null, code: error.code, durationMs: error.durationMs ?? null, attempt: attempt + 1, reason: error.providerReason || null, providerMessage: error.providerMessage || error.message })
         if (error.code === 'QUOTA' && error.retryMs) cooldownUntil.set(model, Date.now() + (error.daily ? 3_600_000 : error.retryMs))
-        if (!error.retryable || attempt === MAX_ATTEMPTS_PER_MODEL - 1) break
+        if (error.code === 'CANCELLED') { error.diagnostics = diagnostics(); throw error }
+        if (!error.retryable || attempt === maxAttempts - 1) break
         const waitMs = backoff(attempt, error.retryMs)
         if (Date.now() + waitMs > budgetEnd - 5000) break
         onProgress?.({ model, attempt: attempt + 1, phase: 'retry-wait', waitMs, code: error.code })

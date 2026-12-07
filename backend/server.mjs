@@ -71,9 +71,23 @@ const remoteStoreEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY)
 if (isProduction && !remoteStoreEnabled) throw new Error('SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont obligatoires en production.')
 let remoteSaveQueue = Promise.resolve()
 
+/*
+ * Rôles fusionnés : l'ancien rôle « agent » devient « crm » (Agent CRM), y compris dans les invitations en attente
+ * et les permissions par défaut du CRM. Sans effet sur une base déjà convertie.
+ */
+function mergeAgentRole(data) {
+  for (const user of data.users || []) if (user?.role === 'agent') user.role = 'crm'
+  for (const invitation of data.invitations || []) if (invitation?.role === 'agent') invitation.role = 'crm'
+  for (const settings of data.crmSettings || []) {
+    const roles = settings?.rolePermissions
+    if (roles && Array.isArray(roles.agent)) { roles.crm = roles.agent; roles.agent = undefined }
+  }
+}
+
 function normalizeDb(input) {
   const data = input && typeof input === 'object' ? input : emptyDb()
   for (const key of ['users','orgs','diagnostics','needs','consents','registrations','invitations','missions','offers','documents','messages','meetings','quotes','notifications','needsSubscriptions','saasSubscriptions','conversations','orgTasks','orgStrategies','orgSettings', ...Object.keys(PROJECT_TABLES), ...Object.keys(STUDIO_TABLES), ...Object.keys(CRM_COLLECTIONS)]) if (!Array.isArray(data[key])) data[key] = []
+  mergeAgentRole(data)
   return data
 }
 
@@ -883,8 +897,8 @@ const OPERATIONS_ROLES = new Set(['admin', 'concierge'])
 // Rôle dédié aux comptes commerciaux : aucun accès aux données clients ni à l'administration.
 const SALES_ROLE = 'sales'
 const STAFF_INVITATION_KINDS = new Set(['concierge', 'sales', 'crm', 'staff'])
-// Seules ces routes restent ouvertes à un compte `sales` (en plus de /api/me et de la déconnexion).
-const SALES_ALLOWED_API = [/^\/api\/sales\//]
+// Compte `sales` = Commercial terrain : son espace (/api/crm/field) et ses notifications (en plus de /api/me et de la déconnexion).
+const SALES_ALLOWED_API = [/^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/]
 
 /** Présentation commerciale : réservée aux administrateurs. Aucun autre rôle ni aucune permission n'y donne accès. */
 function canAccessSalesPresentation(user) {
@@ -1195,13 +1209,21 @@ function scopedNeeds(user) {
 }
 
 async function hashPassword(password) { const salt = randomBytes(16).toString('hex'); return `scrypt$${salt}$${(await scrypt(password, salt, 64)).toString('hex')}` }
-const crm = createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, isCrmManagerPosition })
+const crm = createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, notifyAdmins, isCrmManagerPosition, catalog: { saasPrice: SAAS_PRICE, needs: { names: NEEDS_PLAN_NAMES, prices: NEEDS_PLAN_PRICES }, offers: { prices: OFFER_PRICES } } })
 const organization = createOrganization({ db, saveDb, json, readBody, audit, createInvitation, sendInvitationEmail, pushNotification })
 const accounts = createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, ownerPermissions: OWNER_PERMISSIONS, moduleKeys: Object.keys(DEFAULT_MODULES), defaultModules: DEFAULT_MODULES })
 const projectAccess = createProjectAccess({ db, accessFailure })
 const projectStorage = createStorage({ supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, localRoot: ROOT })
 const websites = createWebsites({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, pushNotification, notifyAdmins, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN })
-const studio = createStudio({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, signingSecret: sessionSecret, supabaseUrl: SUPABASE_URL })
+const studio = createStudio({
+  db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, signingSecret: sessionSecret, supabaseUrl: SUPABASE_URL,
+  // Tâches de site : en serverless, chaque étape est enregistrée tout de suite dans Supabase (rien ne survit à la réponse).
+  // STUDIO_JOB_DRIVER=request force ce mode « piloté par requête » sur un serveur classique (tests, hébergeurs qui figent les processus).
+  serverless: serverless || process.env.STUDIO_JOB_DRIVER === 'request',
+  persistNow: async () => { if (serverless) await commitRemote(); else await remoteSaveQueue },
+  // Relecture d'une seule tâche dans Supabase (bail et annulation entre instances Vercel).
+  readStoredJob: serverless && remoteStoreEnabled ? async (id) => { const rows = await (await remoteRequest(`v46_studio_generations?id=eq.${encodeURIComponent(id)}&select=payload`)).json(); return rows[0]?.payload || null } : null,
+})
 const magnific = createMagnific({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, persistNow: async () => { if (serverless) await commitRemote(); else await remoteSaveQueue } })
 
 const failures = new Map()
@@ -1394,8 +1416,6 @@ async function routeRequest(req, res) {
       const user = sessionUser(req)
       if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
       if (!requireSameOrigin(req, res)) return
-      // Compte commercial partagé : profil verrouillé.
-      if (user.role === SALES_ROLE) return json(res, 403, { error: 'profil non modifiable pour un compte commercial' }, cors)
       const body = await readBody(req)
       const allowed = ['name', 'firstName', 'lastName', 'phone', 'jobTitle']
       const changes = {}
@@ -1424,7 +1444,6 @@ async function routeRequest(req, res) {
       const user = sessionUser(req)
       if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
       if (!requireSameOrigin(req, res)) return
-      if (user.role === SALES_ROLE) return json(res, 403, { error: 'mot de passe non modifiable pour un compte commercial' }, cors)
       const key = `password:${user.id}`
       if (loginThrottled(key)) return json(res, 429, { error: 'trop de tentatives, réessayez dans 15 minutes' }, cors)
       const body = await readBody(req)
@@ -1462,7 +1481,6 @@ async function routeRequest(req, res) {
       const user = sessionUser(req)
       if (!user) return json(res, 401, { error: 'non authentifié' }, cors)
       if (!requireSameOrigin(req, res)) return
-      if (user.role === SALES_ROLE) return json(res, 403, { error: 'profil non modifiable pour un compte commercial' }, cors)
       if (req.method === 'DELETE') {
         user.avatar = undefined
         saveDb(db); audit('user.avatar.remove', { by: user.id })
@@ -1499,10 +1517,9 @@ async function routeRequest(req, res) {
     // Un compte commercial n'accède qu'à la présentation : tout le reste est refusé côté serveur.
     // Studio et sites web : ouverts ici, puis filtrés rôle par rôle dans leurs propres modules.
     const isOrgApi = url.pathname.startsWith('/api/org/') || url.pathname.startsWith('/api/notifications') || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
-    if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à la présentation commerciale' }, cors)
+    if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à l’espace commercial' }, cors)
     // Un agent CRM n'accède qu'aux routes du CRM, filtrées par ses permissions et son périmètre.
-    if (user.role === 'agent' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
-    // Rôle « CRM » : uniquement le CRM.
+    // Agent CRM (rôle « crm ») : uniquement les routes du CRM, filtrées par ses permissions et son périmètre.
     if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
     if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
     if (await websites.handle(req, res, url, user, cors)) return

@@ -60,6 +60,11 @@ try {
   assert.equal(list.accounts.length, 9)
   assert.ok(list.accounts.every((a) => !('passwordHash' in a)), 'aucune empreinte exposée')
   assert.ok(!JSON.stringify(list).includes('scrypt$'), 'aucun secret exposé')
+  // Rôles fusionnés : un ancien compte « agent » est chargé comme « crm » (Agent CRM) ; « CRM + Sales Presentation » n'existe plus.
+  const legacyAgent = list.accounts.find((a) => a.id === 'agent')
+  assert.equal(legacyAgent.role, 'crm', 'ancien agent converti en Agent CRM')
+  assert.ok(!list.catalog.roles.some((r) => r.id === 'agent'), 'plus de rôle agent proposé')
+  assert.equal(list.catalog.roles.find((r) => r.id === 'crm')?.label, 'Agent CRM', 'rôle crm affiché « Agent CRM »')
   for (const who of ['dev', 'lead', 'head', 'agent', 'am', 'owner']) {
     await expect(403, who, 'GET', '/api/org/accounts')
     await expect(403, who, 'PATCH', '/api/org/accounts/dev', { role: 'admin' })

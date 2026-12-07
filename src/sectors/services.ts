@@ -5,12 +5,12 @@ export const SERVICES: SectorExperience = {
   slug: 'services-artisanat',
   accent: '#10b981',
   hero: {
-    eyebrow: b('Services & artisanat · sociétés de services, artisans et professions libérales', 'Services & crafts · service firms, craftspeople and independent professionals'),
+    eyebrow: b('Artisanat & professions libérales · artisans, ateliers et cabinets', 'Crafts & independent professions · craftspeople, workshops and firms'),
     title: b('Votre savoir-faire mérite une organisation à sa hauteur.', 'Your expertise deserves an organisation to match.'),
     highlight: b('Gagnons du temps ensemble.', 'Let’s save time together.'),
     lead: b('Demandes clients, devis, planning, facturation et visibilité : nous analysons le fonctionnement de votre activité pour définir trois priorités concrètes et libérer du temps pour votre métier.', 'Customer requests, quotes, scheduling, invoicing and visibility: we analyse how your business runs to set three concrete priorities and free up time for your craft.'),
   },
-  audience: [b('Sociétés de services aux entreprises', 'Business service companies'), b('Artisans et ateliers', 'Craftspeople and workshops'), b('Professions libérales', 'Independent professionals'), b('Services à domicile', 'Home services')],
+  audience: [b('Artisans et ateliers', 'Craftspeople and workshops'), b('Professions libérales : avocats, architectes, experts-comptables, consultants', 'Independent professionals: lawyers, architects, accountants, consultants'), b('Cabinets et sociétés de services', 'Firms and service companies'), b('Services à domicile', 'Home services')],
   challenges: {
     title: b('Les difficultés que nous entendons le plus souvent', 'The challenges we hear most often'),
     items: [
@@ -22,7 +22,7 @@ export const SERVICES: SectorExperience = {
   },
   services: {
     title: b('Ce que nous structurons avec vous', 'What we structure with you'),
-    lead: b('Des solutions simples pour les prestataires de services et les artisans.', 'Simple solutions for service providers and craftspeople.'),
+    lead: b('Des solutions simples pour les artisans et les professions libérales.', 'Simple solutions for craftspeople and independent professionals.'),
     items: [
       { icon: CalendarClock, title: b('Planning et interventions', 'Scheduling and jobs'), detail: b('Prise de rendez-vous, organisation des interventions et des déplacements.', 'Booking, organising jobs and travel.') },
       { icon: Receipt, title: b('Devis, facturation et relances', 'Quotes, invoicing and reminders'), detail: b('Modèles de devis, facturation rapide et suivi des paiements.', 'Quote templates, fast invoicing and payment tracking.') },

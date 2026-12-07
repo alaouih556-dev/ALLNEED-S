@@ -11,6 +11,7 @@
  *  - Aucune route ne renvoie de mot de passe ni d'empreinte.
  */
 import { randomBytes } from 'node:crypto'
+import { resolveSector, sectorLabel } from './sectors.mjs'
 
 export const CRM_COLLECTIONS = {
   crmDatabases: 'v46_crm_databases',
@@ -51,13 +52,13 @@ export const ADMIN_PERMISSIONS = ['users.manage', 'databases.manage', 'databases
 /** Rôles CRM. Ajouter un rôle = ajouter une entrée ici + ses permissions par défaut dans les réglages. */
 export const CRM_ROLES = {
   admin: { label: 'Administrateur', admin: true },
-  agent: { label: 'Agent', admin: false },
-  // Rôle « CRM » : mêmes droits qu'un agent dans le CRM, plus la présentation commerciale (rien d'autre dans ALLNEEDS).
-  crm: { label: 'CRM', admin: false },
+  // Rôle « crm » = Agent CRM : uniquement le CRM (contacts, appels, rendez-vous…), limité par ses permissions CRM.
+  // L'ancien rôle « agent » est converti en « crm » au chargement de la base (normalizeDb).
+  crm: { label: 'Agent CRM', admin: false },
 }
 
-/** Droits fixes du rôle CRM : créer une base et importer dans son propre périmètre. */
-const ROLE_DATA_PERMISSIONS = { crm: ['databases.create', 'imports.run'] }
+/** Droits fixes ajoutés à un rôle (aucun : l'Agent CRM n'a que ses permissions CRM). */
+const ROLE_DATA_PERMISSIONS = {}
 
 const NOTIFICATION_TYPES = ['appointment.created', 'appointment.confirmed', 'appointment.cancelled', 'appointment.rescheduled', 'callback.reminder', 'database.assigned', 'contacts.assigned', 'campaign.assigned', 'campaign.started', 'campaign.completed', 'user.created', 'agent.alert', 'import.completed', 'import.failed']
 
@@ -65,12 +66,12 @@ function defaultSettings() {
   return {
     id: 'settings',
     general: { crmName: 'ALLNEEDS CRM', defaultCountry: 'Maroc', timezone: 'Africa/Casablanca', currency: 'MAD' },
-    appointments: { defaultDurationMin: 60, types: ['Diagnostic', 'Rendez-vous commercial', 'Visite sur site', 'Visio', 'Suivi'], agentsCanCreate: true, workdayStart: '08:00', workdayEnd: '19:00' },
+    appointments: { defaultDurationMin: 60, types: ['Diagnostic', 'Rendez-vous commercial', 'Visite sur site', 'Visio', 'Suivi'], agentsCanCreate: true, workdayStart: '08:00', workdayEnd: '19:00', travelSpeedKmh: 40 },
     calls: { callbackReminderMinutes: 15, requireNotesOnFailure: false, inactivityAlertDays: 3 },
     campaigns: { types: ['Prospection', 'Relance', 'Fidélisation', 'Événement'], defaultGoalAppointments: 20 },
     imports: { duplicateKey: 'phone_or_email', defaultStrategy: 'skip', maxRows: 20000 },
     labels: JSON.parse(JSON.stringify(DEFAULT_LABELS)),
-    rolePermissions: { agent: [...AGENT_PERMISSIONS], crm: [...AGENT_PERMISSIONS] },
+    rolePermissions: { crm: [...AGENT_PERMISSIONS] },
     notifications: Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, true])),
     integrations: { geocoding: 'disabled', telephony: 'none' },
     updatedAt: null,
@@ -194,7 +195,7 @@ function csvEscape(v) {
 /* Module                                                              */
 /* ------------------------------------------------------------------ */
 
-export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, isCrmManagerPosition = () => false }) {
+export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, notifyAdmins, isCrmManagerPosition = () => false, catalog = null }) {
   for (const key of Object.keys(CRM_COLLECTIONS)) if (!Array.isArray(db[key])) db[key] = []
 
   function settings() {
@@ -203,6 +204,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     const d = defaultSettings()
     for (const key of Object.keys(d)) if (s[key] === undefined) s[key] = d[key]
     for (const k of ['contact', 'call', 'appointment']) s.labels[k] = { ...d.labels[k], ...(s.labels[k] || {}) }
+    if (s.appointments && s.appointments.travelSpeedKmh === undefined) s.appointments.travelSpeedKmh = d.appointments.travelSpeedKmh
     // Un rôle ajouté après coup reçoit ses permissions par défaut.
     for (const role of Object.keys(CRM_ROLES)) if (!CRM_ROLES[role].admin && !Array.isArray(s.rolePermissions[role])) s.rolePermissions[role] = [...(d.rolePermissions[role] || AGENT_PERMISSIONS)]
     return s
@@ -228,6 +230,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   const campById = (x) => db.crmCampaigns.find((c) => c.id === x)
   const zoneById = (x) => db.crmZones.find((z) => z.id === x)
   const contactById = (x) => db.crmContacts.find((c) => c.id === x)
+  const apptById = (id) => db.crmAppointments.find((x) => x.id === id) || null
   const userById = (x) => db.users.find((u) => u.id === x)
   const crmUsers = () => db.users.filter(isCrmUser)
   const isFieldRole = (u) => Boolean(u && CRM_ROLES[u.role] && !isCrmAdmin(u))
@@ -284,7 +287,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     if (settings().notifications[type] === false) return
     for (const uid of new Set(userIds.filter(Boolean))) {
       const target = userById(uid)
-      if (!target || target.active === false || !isCrmUser(target)) continue
+      if (!target || target.active === false || (!isCrmUser(target) && !isCommercial(target))) continue
       if (target.crm?.notificationPrefs?.[type] === false) continue
       pushNotification({ userId: uid, type: `crm.${type}`, title, message, meta })
     }
@@ -359,7 +362,468 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   }
   function appointmentOut(a) {
     const c = contactById(a.contactId), agent = a.agentId ? userById(a.agentId) : null
-    return { ...a, ...appointmentCoords(a), contactName: c?.fullName || '', agentName: agent?.name || '', campaignName: a.campaignId ? campById(a.campaignId)?.name || '' : '', databaseName: a.databaseId ? dbById(a.databaseId)?.name || '' : '' }
+    const { privateNotes: _private, ...shared } = a
+    return { ...shared, salesStage: stageOf(a), salesStageLabel: SALES_STAGE_LABELS[stageOf(a)], meetingMode: meetingModeOf(a), meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', commercialId: a.commercialId || null, commercialName: a.commercialId ? userById(a.commercialId)?.name || '' : '', ...appointmentCoords(a), contactName: c?.fullName || '', agentName: agent?.name || '', campaignName: a.campaignId ? campById(a.campaignId)?.name || '' : '', databaseName: a.databaseId ? dbById(a.databaseId)?.name || '' : '' }
+  }
+
+  /* ---------- Commerciaux terrain (rôle « sales ») ---------- */
+  // Flux : l'Agent CRM qualifie un prospect, prend un rendez-vous dans un créneau du commercial et le lui confie.
+  // Le commercial rencontre le prospect et enregistre le résultat (salesStage) ; un deal gagné devient une
+  // demande d'inscription (circuit existant de validation par l'administration), sans doublon.
+  const isCommercial = (u) => Boolean(u && u.role === 'sales' && u.active !== false && u.status !== 'suspended')
+  const commercials = () => db.users.filter(isCommercial)
+  const slotsOf = (u) => (Array.isArray(u?.fieldAvailability) ? u.fieldAvailability : [])
+  const ACTIVE_APPOINTMENT = (a) => !['cancelled', 'no_show', 'completed'].includes(a.status)
+  const commercialAppointments = (cid) => db.crmAppointments.filter((a) => a.commercialId === cid)
+  const BLOCKING_APPOINTMENT = (a) => !['cancelled', 'no_show'].includes(a.status) && a.salesStage !== 'cancelled'
+  const effectiveEnd = (a) => (a.actualEnd && a.actualEnd > a.start && a.actualEnd < a.end ? a.actualEnd : a.end)
+  const casablancaTime = () => new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Casablanca', hour: '2-digit', minute: '2-digit', hour12: false })
+  /** Rendez-vous déjà passé (ou démarré) : il attend son compte rendu tant qu'aucun résultat n'est saisi. */
+  const meetingHappened = (a) => Boolean(a.meetingStartedAt) || a.date < casablancaDay() || (a.date === casablancaDay() && a.start <= casablancaTime())
+
+  /* Formule choisie par le client (catalogue et prix de la plateforme, jamais saisis par le commercial). */
+  function proposalOf(body, required) {
+    const raw = body.proposal
+    if (!raw || typeof raw !== 'object') { if (required) throw httpError(400, 'indiquez l’abonnement choisi par le client'); return undefined }
+    const saas = raw.saas === true
+    const needsPlan = raw.needsPlan ? String(raw.needsPlan).toUpperCase() : null
+    const offerCode = raw.offerCode ? String(raw.offerCode).toUpperCase() : null
+    if (needsPlan && !catalog?.needs?.prices?.[needsPlan]) throw httpError(400, 'formule Besoins inconnue')
+    if (offerCode && !catalog?.offers?.prices?.[offerCode]) throw httpError(400, 'offre d’accompagnement inconnue')
+    if (!saas && !needsPlan && !offerCode) { if (required) throw httpError(400, 'indiquez l’abonnement choisi par le client'); return null }
+    const saasPrice = saas ? Number(catalog?.saasPrice) || 0 : 0
+    const needsPrice = needsPlan ? Number(catalog.needs.prices[needsPlan]) : 0
+    return {
+      saas, needsPlan, needsPlanName: needsPlan ? catalog.needs.names?.[needsPlan] || needsPlan : null, offerCode,
+      saasPrice, needsPrice, offerPrice: offerCode ? Number(catalog.offers.prices[offerCode]) : 0,
+      monthlyTotal: saasPrice + needsPrice, currency: 'MAD', note: text(raw.note, 1000, 'précision sur la formule'),
+    }
+  }
+  const proposalLabel = (p) => (p ? [p.saas ? 'Espace métier SaaS' : '', p.needsPlan ? `Besoins ${p.needsPlanName}` : '', p.offerCode ? `Accompagnement ${p.offerCode}` : ''].filter(Boolean).join(' + ') : '')
+  /* Zone de déplacement et trajets.
+   * Chaque créneau peut porter un point de départ (choisi par le commercial) et un rayon. Un rendez-vous en
+   * présentiel n'est confié que s'il est dans ce rayon et si le commercial peut s'y rendre depuis son
+   * rendez-vous précédent (et rejoindre le suivant) à temps. Distance à vol d'oiseau × ROAD_FACTOR, à la
+   * vitesse moyenne réglée dans le CRM. Sans position réelle, aucune distance n'est inventée. */
+  const ROAD_FACTOR = 1.3
+  const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m }
+  const hasCoords = (p) => p && p.lat !== null && p.lat !== undefined && p.lng !== null && p.lng !== undefined && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+  function distanceKm(p, q) {
+    const R = 6371, rad = (x) => (Number(x) * Math.PI) / 180
+    const dLat = rad(q.lat - p.lat), dLng = rad(q.lng - p.lng)
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(p.lat)) * Math.cos(rad(q.lat)) * Math.sin(dLng / 2) ** 2
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
+  }
+  const travelSpeed = () => Number(settings().appointments.travelSpeedKmh) || 40
+  const travelMinutes = (km) => Math.ceil(((km * ROAD_FACTOR) / travelSpeed()) * 60)
+  const round1 = (x) => Math.round(x * 10) / 10
+  /** Lieu d'un rendez-vous pour le calcul des trajets : coordonnées réelles, ville, mode. */
+  const placeOfAppointment = (a) => ({ ...appointmentCoords(a), city: a.city || contactById(a.contactId)?.city || '', online: meetingModeOf(a) === 'online' })
+
+  /**
+   * État d'un commercial pour un créneau et un lieu donnés.
+   * available | no_slot | busy | out_of_zone | too_far, avec la distance utilisée pour proposer le plus proche.
+   */
+  function commercialState(u, date, start, end, exceptId = null, where = null) {
+    const slot = slotsOf(u).find((x) => x.date === date && x.start <= start && x.end >= end)
+    if (!slot) return { state: 'no_slot' }
+    // Un rendez-vous occupe son créneau ; s'il a été clôturé plus tôt, seulement jusqu'à l'heure réelle de fin.
+    const sameDay = commercialAppointments(u.id).filter((a) => a.id !== exceptId && BLOCKING_APPOINTMENT(a) && a.date === date).map((a) => ({ ...a, end: effectiveEnd(a) }))
+    if (sameDay.some((a) => a.start < end && start < a.end)) return { state: 'busy' }
+    const base = { placeLabel: slot.place?.label || '', radiusKm: slot.place?.radiusKm ?? null }
+    if (!where || where.online) return { state: 'available', ...base, distanceKm: null, online: Boolean(where?.online) }
+    const here = hasCoords(where) ? { lat: Number(where.lat), lng: Number(where.lng) } : null
+    // Zone du créneau
+    let fromSlot = null
+    if (slot.place && here) {
+      fromSlot = distanceKm(slot.place, here)
+      if (fromSlot > slot.place.radiusKm) return { state: 'out_of_zone', ...base, distanceKm: round1(fromSlot) }
+    }
+    // Enchaînement avec les rendez-vous en présentiel du même jour
+    const physical = sameDay.filter((a) => meetingModeOf(a) !== 'online').map((a) => ({ a, p: appointmentCoords(a) })).filter((x) => hasCoords(x.p))
+    const prev = physical.filter((x) => x.a.end <= start).sort((x, y) => y.a.end.localeCompare(x.a.end))[0]
+    const next = physical.filter((x) => x.a.start >= end).sort((x, y) => x.a.start.localeCompare(y.a.start))[0]
+    if (here && prev) {
+      const km = distanceKm(prev.p, here), need = travelMinutes(km), gap = toMin(start) - toMin(prev.a.end)
+      if (need > gap) return { state: 'too_far', ...base, distanceKm: round1(km), travelMin: need, gapMin: gap, after: prev.a.end, city: prev.a.city || '' }
+    }
+    if (here && next) {
+      const km = distanceKm(here, next.p), need = travelMinutes(km), gap = toMin(next.a.start) - toMin(end)
+      if (need > gap) return { state: 'too_far', ...base, distanceKm: round1(km), travelMin: need, gapMin: gap, before: next.a.start, city: next.a.city || '' }
+    }
+    // Distance retenue : depuis le rendez-vous précédent, sinon depuis le point de départ du créneau.
+    if (here && prev) { const km = distanceKm(prev.p, here); return { state: 'available', ...base, distanceKm: round1(km), travelMin: travelMinutes(km), from: 'previous' } }
+    if (fromSlot !== null) return { state: 'available', ...base, distanceKm: round1(fromSlot), travelMin: travelMinutes(fromSlot), from: 'slot' }
+    // Pas de coordonnées : rapprochement par ville seulement si le créneau en indique une.
+    const sameCity = slot.place?.city && where.city ? lower(slot.place.city) === lower(where.city) : null
+    return { state: 'available', ...base, distanceKm: null, sameCity, noLocation: !here }
+  }
+  /** Vérifie et renvoie le commercial choisi pour ce rendez-vous (ou null). */
+  function checkCommercial(commercialId, a) {
+    if (!commercialId) return null
+    const u = userById(String(commercialId))
+    if (!isCommercial(u)) throw httpError(400, 'commercial introuvable')
+    const r = commercialState(u, a.date, a.start, a.end, a.id, placeOfAppointment(a))
+    const who = u.name || 'Ce commercial'
+    if (r.state === 'no_slot') throw httpError(409, `${who} n’est pas disponible sur ce créneau`)
+    if (r.state === 'busy') throw httpError(409, `${who} a déjà un rendez-vous sur ce créneau`)
+    if (r.state === 'out_of_zone') throw httpError(409, `${who} est hors zone : le client est à ${r.distanceKm} km de « ${r.placeLabel} » (rayon ${r.radiusKm} km)`)
+    if (r.state === 'too_far') throw httpError(409, `${who} ne peut pas arriver à temps : ${r.distanceKm} km ${r.after ? `depuis son rendez-vous qui finit à ${r.after}` : `jusqu’à son rendez-vous de ${r.before}`} (≈ ${r.travelMin} min de trajet, ${Math.max(0, r.gapMin)} min disponibles)`)
+    return u.id
+  }
+  const casablancaDay = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Casablanca' })
+
+  /* Résultat commercial d'un rendez-vous */
+  const SALES_STAGES = ['scheduled', 'completed', 'follow_up', 'negotiation', 'won', 'lost', 'cancelled']
+  const SALES_STAGE_LABELS = { scheduled: 'Planifié', completed: 'Réalisé', follow_up: 'Relance à prévoir', negotiation: 'Négociation', won: 'Gagné', lost: 'Perdu', cancelled: 'Annulé' }
+  const MET_STAGES = new Set(['completed', 'follow_up', 'negotiation', 'won', 'lost'])
+  const stageOf = (a) => (SALES_STAGES.includes(a.salesStage) ? a.salesStage : a.status === 'cancelled' ? 'cancelled' : a.status === 'completed' ? 'completed' : 'scheduled')
+  const meetingModeOf = (a) => (a.meetingMode === 'online' || a.meetingMode === 'physical' ? a.meetingMode : /visio|en ligne|online/i.test(a.type || '') ? 'online' : 'physical')
+  /** Nom de l'entreprise et personne de contact, à partir des champs réels du contact CRM. */
+  function prospectOf(c) {
+    const custom = c?.custom || {}
+    const companyKey = Object.keys(custom).find((k) => /^(entreprise|société|societe|company|raison.?sociale|établissement|etablissement)$/i.test(k.trim()))
+    const person = [c?.firstName, c?.lastName].filter(Boolean).join(' ').trim()
+    const company = (companyKey && String(custom[companyKey] || '').trim()) || c?.fullName || ''
+    return { company, person: person && person !== company ? person : (companyKey ? c?.fullName || '' : ''), sector: classificationValue(c || {}, 'mainSector') || classificationValue(c || {}, 'businessCategory') || '' }
+  }
+  /** Vue du commercial : prospect, informations du CRM, rendez-vous et ses propres notes (privées). */
+  function fieldAppointmentOut(a, { withHistory = false } = {}) {
+    const c = contactById(a.contactId)
+    const p = prospectOf(c)
+    const out = {
+      id: a.id, title: a.title, type: a.type, meetingMode: meetingModeOf(a), status: a.status, salesStage: stageOf(a), salesStageLabel: SALES_STAGE_LABELS[stageOf(a)],
+      date: a.date, start: a.start, end: a.end, createdAt: a.createdAt, agentName: a.agentId ? userById(a.agentId)?.name || '' : '', commercialName: userById(a.commercialId)?.name || '',
+      company: p.company, contactPerson: p.person, sector: p.sector, contactPhone: a.phone || c?.phone || '', contactPhone2: c?.phone2 || '', contactEmail: c?.email || '',
+      address: a.address || '', city: a.city || '', region: a.region || '', ...appointmentCoords(a),
+      notes: a.notes || '', requirements: a.requirements || '',
+      meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', discoveredNeeds: a.discoveredNeeds || '', privateNotes: a.privateNotes || '',
+      followUpAt: a.followUpAt || null, lostReason: a.lostReason || '', meetingStartedAt: a.meetingStartedAt || null, rescheduleRequest: a.rescheduleRequest || null,
+      convertedRegistrationId: a.convertedRegistrationId || null,
+      actualEnd: a.actualEnd || null, finishedAt: a.finishedAt || null, proposal: a.proposal || null,
+      awaitingReport: stageOf(a) === 'scheduled' && BLOCKING_APPOINTMENT(a) && meetingHappened(a) && (Boolean(a.meetingStartedAt) || a.date < casablancaDay() || a.end <= casablancaTime()),
+    }
+    if (withHistory) {
+      out.history = (a.history || []).map(({ at, byName, action }) => ({ at, byName, action }))
+      out.contactHistory = [
+        ...db.crmCalls.filter((x) => x.contactId === a.contactId).map((x) => ({ at: x.at, kind: 'call', title: `Appel · ${settings().labels.call[x.status] || x.status}`, detail: x.notes || '', by: userById(x.agentId)?.name || '' })),
+        ...db.crmAppointments.filter((x) => x.contactId === a.contactId && x.id !== a.id).map((x) => ({ at: `${x.date}T${x.start}:00`, kind: 'appointment', title: `Rendez-vous du ${x.date} · ${settings().labels.appointment[x.status] || x.status}`, detail: '', by: userById(x.agentId)?.name || '' })),
+      ].sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 50)
+      out.contactNotes = c?.notes || ''
+    }
+    return out
+  }
+
+  /* Clients signés par le commercial (inscriptions issues de ses deals gagnés) */
+  const monthsBetween = (fromIso, toIso) => {
+    const a = new Date(fromIso), b = new Date(toIso)
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b < a) return 0
+    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) + 1
+  }
+  function subscriptionsOf(orgId) {
+    if (!orgId) return []
+    const saas = (db.saasSubscriptions || []).filter((s) => s.orgId === orgId).map((s) => ({ kind: 'saas', id: s.id, planName: s.planName || 'SaaS ALLNEEDS', price: Number(s.price) || 0, status: s.status, startDate: s.startDate || s.approvedAt || null, renewalDate: s.status === 'active' ? nextMonthly(s.startDate || s.approvedAt) : null, endDate: s.cancelledAt || s.endDate || (s.status === 'cancelled' ? s.updatedAt : null) }))
+    const needs = (db.needsSubscriptions || []).filter((s) => s.orgId === orgId).map((s) => ({ kind: 'needs', id: s.id, planName: `Besoins ${s.planName || s.planCode || ''}`.trim(), price: Number(s.price) || 0, status: s.status, startDate: s.startDate || s.approvedAt || null, renewalDate: s.status === 'active' ? s.periodEnd || null : null, endDate: s.cancelledAt || s.endDate || (s.status === 'cancelled' ? s.updatedAt : null) }))
+    return [...saas, ...needs].sort((x, y) => String(y.startDate || '').localeCompare(String(x.startDate || '')))
+  }
+  function nextMonthly(startIso) {
+    const start = new Date(startIso || '')
+    if (Number.isNaN(start.getTime())) return null
+    const now = new Date(), next = new Date(start)
+    while (next <= now) next.setMonth(next.getMonth() + 1)
+    return next.toISOString()
+  }
+  const REG_STATUS_LABELS = { demande_recue: 'En attente de validation', validee: 'Validé', active: 'Actif', refusee: 'Refusé' }
+  function clientOut(reg, detail = false) {
+    const org = reg.orgId ? db.orgs.find((o) => o.id === reg.orgId) : null
+    const subs = subscriptionsOf(reg.orgId)
+    const current = subs.find((s) => s.status === 'active') || subs.find((s) => s.status === 'pending') || null
+    const out = {
+      id: reg.id, company: org?.name || reg.orgName, contactPerson: reg.name, email: reg.email, phone: reg.phone || '', sector: sectorLabel(reg.sector) || reg.sector || '', city: reg.city || '',
+      status: reg.orgId ? (org?.active === false ? 'Désactivé' : 'Client actif') : reg.status === 'refusee' ? 'Refusé' : 'En attente de validation ALLNEEDS',
+      convertedAt: reg.convertedAt || reg.createdAt, approvedAt: reg.approvedAt || null,
+      plan: current?.planName || null, subscriptionStatus: current?.status || null, subscriptionStart: current?.startDate || null, renewalDate: current?.renewalDate || null,
+      // Aucun paiement n'est enregistré dans la plateforme : on ne déduit pas de statut de paiement.
+      paymentStatus: null,
+      appointmentId: reg.crmAppointmentId || null,
+      // Formule choisie lors de la signature (déclarée par le commercial, activée par l'administration).
+      proposal: reg.commercialProposal || null, proposalLabel: proposalLabel(reg.commercialProposal),
+    }
+    if (detail) out.subscriptions = subs
+    return out
+  }
+  const myRegistrations = (u) => (db.registrations || []).filter((r) => r.commercialId === u.id)
+
+  /** Statistiques personnelles du commercial, calculées sur les données réelles. */
+  function fieldStats(u) {
+    const today = casablancaDay(), month = today.slice(0, 7)
+    const appts = commercialAppointments(u.id)
+    const stage = (a) => stageOf(a)
+    const decidedAt = (a) => (a.salesStageAt || a.updatedAt || '').slice(0, 10)
+    const regs = myRegistrations(u)
+    const now = new Date().toISOString()
+    let mrr = 0, revenue = 0, monthRevenue = 0
+    const monthKey = (d) => String(d || '').slice(0, 7)
+    const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() - (5 - i)); return d.toISOString().slice(0, 7) })
+    const revenueByMonth = Object.fromEntries(months.map((m) => [m, 0]))
+    for (const reg of regs) for (const s of subscriptionsOf(reg.orgId)) {
+      if (!s.startDate || !['active', 'cancelled', 'expired'].includes(s.status)) continue
+      const end = s.status === 'active' ? now : s.endDate || s.startDate
+      revenue += s.price * monthsBetween(s.startDate, end)
+      if (s.status === 'active') { mrr += s.price; monthRevenue += s.price }
+      for (const m of months) if (monthKey(s.startDate) <= m && monthKey(end) >= m) revenueByMonth[m] += s.price
+    }
+    const won = appts.filter((a) => stage(a) === 'won'), lost = appts.filter((a) => stage(a) === 'lost')
+    const decided = won.length + lost.length
+    const met = appts.filter((a) => MET_STAGES.has(stage(a)))
+    const wonThisMonth = won.filter((a) => decidedAt(a).startsWith(month)).length
+    const target = Number(u.salesTarget?.monthlyDeals) || null
+    return {
+      today, month,
+      todayAppointments: appts.filter((a) => a.date === today && stage(a) === 'scheduled' && ACTIVE_APPOINTMENT(a)).length,
+      upcomingAppointments: appts.filter((a) => a.date > today && stage(a) === 'scheduled' && ACTIVE_APPOINTMENT(a)).length,
+      totalAssigned: appts.length,
+      completedMeetings: met.length,
+      pendingFollowUps: appts.filter((a) => stage(a) === 'follow_up').length,
+      pendingReports: appts.filter((a) => fieldAppointmentOut(a).awaitingReport).length,
+      overdueFollowUps: appts.filter((a) => stage(a) === 'follow_up' && a.followUpAt && a.followUpAt < today).length,
+      negotiation: appts.filter((a) => stage(a) === 'negotiation').length,
+      dealsWon: won.length, dealsLost: lost.length, wonThisMonth,
+      conversionRate: decided ? Math.round((won.length / decided) * 100) : null,
+      monthlyRevenue: monthRevenue, recurringRevenue: mrr, revenueGenerated: revenue, currency: 'MAD',
+      target, targetProgress: target ? Math.min(100, Math.round((wonThisMonth / target) * 100)) : null,
+      series: months.map((m) => {
+        const w = won.filter((a) => decidedAt(a).startsWith(m)).length, l = lost.filter((a) => decidedAt(a).startsWith(m)).length
+        return { month: m, meetings: met.filter((a) => a.date.startsWith(m)).length, won: w, lost: l, conversionRate: w + l ? Math.round((w / (w + l)) * 100) : null, revenue: revenueByMonth[m] }
+      }),
+    }
+  }
+
+  /** Deal gagné : demande d'inscription liée au commercial, ou rattachement à un client existant (jamais de doublon). */
+  function convertProspect(user, a, body) {
+    if (a.convertedRegistrationId) return db.registrations.find((r) => r.id === a.convertedRegistrationId) || null
+    const c = contactById(a.contactId)
+    const p = prospectOf(c)
+    const email = String(body.email || c?.email || '').trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw httpError(400, 'e-mail du client requis pour créer son compte')
+    const sector = resolveSector(String(body.sector || ''))
+    if (!sector) throw httpError(400, 'secteur du client requis')
+    const company = text(body.company ?? p.company, 180, 'entreprise', { required: true })
+    const person = text(body.contactPerson ?? (p.person || c?.fullName), 160, 'contact', { required: true })
+    // Déjà client : on rattache, on ne recrée rien.
+    const existingUser = db.users.find((x) => x.email?.toLowerCase() === email)
+    if (existingUser && !['dirigeant', 'manager', 'collaborateur'].includes(existingUser.role)) throw httpError(409, 'cet e-mail appartient à un compte interne ALLNEEDS')
+    const existingReg = db.registrations.find((r) => r.email === email && r.status !== 'refusee')
+    if (existingReg) {
+      if (existingReg.commercialId && existingReg.commercialId !== user.id) throw httpError(409, 'ce client est déjà rattaché à un autre commercial')
+      existingReg.commercialId = user.id
+      existingReg.crmAppointmentId ||= a.id
+      existingReg.convertedAt ||= nowIso()
+      if (a.proposal) existingReg.commercialProposal = { ...a.proposal, appointmentId: a.id, by: user.id, at: nowIso() }
+      return existingReg
+    }
+    if (existingUser) throw httpError(409, 'ce client a déjà un compte ALLNEEDS : demandez à l’administration de le rattacher')
+    const now = nowIso()
+    const reg = {
+      id: `reg-${randomBytes(10).toString('hex')}`, orgName: company, name: person, email, phone: String(c?.phone || a.phone || '').slice(0, 60), sector: sector.key, sectorSlug: sector.slug,
+      city: String(a.city || c?.city || '').slice(0, 120), workspaceProfile: '', appointmentDate: a.date, appointmentSlot: `${a.start} – ${a.end}`, assessment: [],
+      appointmentStatus: 'demande', status: 'demande_recue', conciergeId: null,
+      events: [{ id: `evt-${randomBytes(8).toString('hex')}`, type: 'inscription_recue', at: now, byUserId: user.id, note: `Deal gagné par ${user.name || 'le commercial'} (rendez-vous CRM)` }],
+      createdAt: now, approvedAt: null, assignedAt: null, activatedAt: null, orgId: null, userId: null, ackEmailAt: null, ackEmailStatus: null,
+      source: 'commercial', commercialId: user.id, crmContactId: c?.id || null, crmAppointmentId: a.id, convertedAt: now,
+      commercialProposal: a.proposal ? { ...a.proposal, appointmentId: a.id, by: user.id, at: now } : null,
+    }
+    db.registrations.push(reg)
+    notifyAdmins?.({ type: 'inscription_nouvelle', title: 'Nouveau client signé', message: `${reg.orgName} · ${reg.name} · signé par ${user.name || 'un commercial'}${a.proposal ? ` · ${proposalLabel(a.proposal)}` : ''} — à valider.`, meta: { registrationId: reg.id } })
+    audit?.('registration.create', { id: reg.id, by: user.id, source: 'commercial' })
+    return reg
+  }
+
+  /** Lieu de départ d'un créneau : point choisi par le commercial (carte ou position), libellé et rayon. */
+  function slotPlace(raw) {
+    if (!raw) return null
+    const lat = Number(raw.lat), lng = Number(raw.lng), radiusKm = Number(raw.radiusKm)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) throw httpError(400, 'position du créneau invalide')
+    if (!Number.isInteger(radiusKm) || radiusKm < 1 || radiusKm > 300) throw httpError(400, 'rayon de déplacement invalide (1 à 300 km)')
+    const label = text(raw.label, 120, 'lieu', { required: true })
+    return { label, city: text(raw.city, 100, 'ville'), lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, radiusKm }
+  }
+
+  /** Espace du commercial : tableau de bord, rendez-vous, résultats, clients, performance, disponibilités. */
+  async function handleField(req, res, url, user, cors) {
+    const send = (code, body) => { json(res, code, body, cors); return true }
+    if (!isCommercial(user)) return send(403, { error: 'espace réservé aux commerciaux' })
+    const path = url.pathname.slice('/api/crm/field'.length)
+    const M = req.method
+    let m
+    const mine = (id) => {
+      const a = db.crmAppointments.find((x) => x.id === id)
+      if (!a || a.commercialId !== user.id) throw httpError(404, 'rendez-vous introuvable')
+      return a
+    }
+    const record = (a, action) => { a.updatedAt = nowIso(); a.history = [...(a.history || []), { at: nowIso(), by: user.id, byName: user.name, action }].slice(-100) }
+
+    if (M === 'GET' && path === '/me') {
+      const today = casablancaDay()
+      const appointments = commercialAppointments(user.id).sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`)).map((a) => fieldAppointmentOut(a))
+      return send(200, { user: { id: user.id, name: user.name || '', email: user.email }, today, slots: slotsOf(user).filter((x) => x.date >= today), appointments, labels: settings().labels.appointment, stageLabels: SALES_STAGE_LABELS })
+    }
+    if (M === 'GET' && path === '/stats') return send(200, fieldStats(user))
+    if (M === 'GET' && path === '/clients') {
+      const rows = myRegistrations(user).map((r) => clientOut(r)).sort((a, b) => String(b.convertedAt).localeCompare(String(a.convertedAt)))
+      return send(200, { rows })
+    }
+    if (M === 'GET' && (m = path.match(/^\/clients\/([^/]+)$/))) {
+      const reg = myRegistrations(user).find((r) => r.id === m[1])
+      if (!reg) throw httpError(404, 'client introuvable')
+      return send(200, clientOut(reg, true))
+    }
+    if (M === 'PUT' && path === '/availability') {
+      const body = await readBody(req)
+      if (!Array.isArray(body.slots) || body.slots.length > 400) throw httpError(400, 'créneaux invalides')
+      const today = casablancaDay()
+      const slots = body.slots.map((x) => {
+        const date = optDate(x?.date, 'date'), start = String(x?.start || ''), end = String(x?.end || '')
+        if (!date) throw httpError(400, 'date requise')
+        if (date < today) throw httpError(400, 'un créneau ne peut pas être dans le passé')
+        if (!TIME_RE.test(start) || !TIME_RE.test(end) || end <= start) throw httpError(400, 'horaire invalide (la fin doit suivre le début)')
+        return { id: typeof x.id === 'string' && /^slot-[a-f0-9]{18}$/.test(x.id) ? x.id : id('slot'), date, start, end, place: slotPlace(x?.place) }
+      }).sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))
+      for (let i = 1; i < slots.length; i++) if (slots[i].date === slots[i - 1].date && slots[i].start < slots[i - 1].end) throw httpError(400, `deux créneaux se chevauchent le ${slots[i].date}`)
+      // Un créneau qui porte déjà un rendez-vous ne peut pas être retiré.
+      const planned = commercialAppointments(user.id).filter((a) => ACTIVE_APPOINTMENT(a) && stageOf(a) === 'scheduled' && a.date >= today)
+      const orphan = planned.find((a) => !slots.some((x) => x.date === a.date && x.start <= a.start && x.end >= a.end))
+      if (orphan) throw httpError(409, `le rendez-vous du ${orphan.date} à ${orphan.start} est prévu sur ce créneau : il ne peut pas être retiré`)
+      // Une nouvelle zone ne peut pas laisser dehors un rendez-vous déjà confié.
+      const outside = planned.find((a) => {
+        const slot = slots.find((x) => x.date === a.date && x.start <= a.start && x.end >= a.end)
+        const p = placeOfAppointment(a)
+        return slot?.place && !p.online && hasCoords(p) && distanceKm(slot.place, p) > slot.place.radiusKm
+      })
+      if (outside) throw httpError(409, `le rendez-vous du ${outside.date} à ${outside.start}${outside.city ? ` (${outside.city})` : ''} serait hors de cette zone : élargissez le rayon ou demandez un report`)
+      user.fieldAvailability = [...slotsOf(user).filter((x) => x.date < today), ...slots]
+      user.updatedAt = nowIso()
+      audit?.('commercial.availability', { by: user.id, slots: slots.length })
+      saveDb(db)
+      return send(200, { slots })
+    }
+    if ((m = path.match(/^\/appointments\/([^/]+)$/)) && M === 'GET') return send(200, fieldAppointmentOut(mine(m[1]), { withHistory: true }))
+
+    // Démarrer le rendez-vous : horodaté, visible du CRM.
+    if ((m = path.match(/^\/appointments\/([^/]+)\/start$/)) && M === 'POST') {
+      const a = mine(m[1])
+      if (!ACTIVE_APPOINTMENT(a) || stageOf(a) !== 'scheduled') throw httpError(409, 'ce rendez-vous n’est plus planifié')
+      if (a.date > casablancaDay()) throw httpError(409, `ce rendez-vous est prévu le ${a.date} : il ne peut pas encore être démarré`)
+      // Un seul rendez-vous à la fois : le précédent doit être clôturé (compte rendu + résultat).
+      const open = commercialAppointments(user.id).find((x) => x.id !== a.id && x.meetingStartedAt && stageOf(x) === 'scheduled' && BLOCKING_APPOINTMENT(x))
+      if (open) throw httpError(409, `terminez d’abord le rendez-vous de ${open.start} (${prospectOf(contactById(open.contactId)).company || open.title}) : rédigez son compte rendu et indiquez le résultat`)
+      a.meetingStartedAt ||= nowIso()
+      record(a, 'Rendez-vous démarré par le commercial')
+      log(user, 'appointment.updated', 'appointment', a.id, { changes: ['started'], by: 'commercial' })
+      saveDb(db)
+      return send(200, fieldAppointmentOut(a, { withHistory: true }))
+    }
+    // Demande de report : le CRM reste maître du créneau.
+    if ((m = path.match(/^\/appointments\/([^/]+)\/reschedule$/)) && M === 'POST') {
+      const a = mine(m[1])
+      if (!ACTIVE_APPOINTMENT(a) || stageOf(a) !== 'scheduled') throw httpError(409, 'seul un rendez-vous planifié peut être reporté')
+      const body = await readBody(req)
+      const reason = text(body.reason, 1000, 'motif', { required: true })
+      const proposedDate = body.proposedDate ? optDate(body.proposedDate, 'date proposée') : null
+      const proposedStart = body.proposedStart ? String(body.proposedStart) : null
+      if (proposedStart && !TIME_RE.test(proposedStart)) throw httpError(400, 'heure proposée invalide (HH:MM)')
+      a.rescheduleRequest = { at: nowIso(), by: user.id, byName: user.name || '', reason, proposedDate, proposedStart, status: 'open' }
+      record(a, `Demande de report : ${reason}${proposedDate ? ` (proposé : ${proposedDate}${proposedStart ? ` ${proposedStart}` : ''})` : ''}`)
+      notify([a.agentId, ...adminIds()].filter((x) => x && x !== user.id), 'appointment.rescheduled', 'Demande de report du commercial', `${a.title} · ${a.date} ${a.start} — ${reason}`, { appointmentId: a.id })
+      log(user, 'appointment.updated', 'appointment', a.id, { changes: ['reschedule_request'], by: 'commercial' })
+      saveDb(db)
+      return send(200, fieldAppointmentOut(a, { withHistory: true }))
+    }
+    // Résultat du rendez-vous et notes du commercial. Les données d'origine du CRM ne sont pas modifiables ici.
+    if ((m = path.match(/^\/appointments\/([^/]+)$/)) && M === 'PATCH') {
+      const a = mine(m[1])
+      const body = await readBody(req)
+      const prevStage = stageOf(a), prevStatus = a.status
+      const changes = []
+      // Tout ou rien : si une règle refuse le résultat, le rendez-vous et la fiche contact restent intacts.
+      const contact0 = contactById(a.contactId)
+      const before = structuredClone(a), contactBefore = contact0 ? structuredClone(contact0) : null
+      const restore = (target, snap) => { for (const k of Object.keys(target)) if (!(k in snap)) delete target[k]; Object.assign(target, snap) }
+      try {
+      if ('privateNotes' in body) { a.privateNotes = text(body.privateNotes, 8000, 'notes privées'); changes.push('Notes privées') }
+      if ('meetingSummary' in body || 'report' in body) { a.meetingSummary = text(body.meetingSummary ?? body.report, 8000, 'compte rendu'); changes.push('Compte rendu') }
+      if ('discoveredNeeds' in body) { a.discoveredNeeds = text(body.discoveredNeeds, 4000, 'besoins identifiés'); changes.push('Besoins identifiés') }
+      if ('proposal' in body && !('stage' in body)) {
+        if (stageOf(a) === 'won') throw httpError(409, 'la formule d’un deal gagné est transmise à l’administration : elle ne peut plus être modifiée ici')
+        a.proposal = proposalOf(body, false) ?? null
+        changes.push(`Formule : ${proposalLabel(a.proposal) || 'aucune'}`)
+      }
+      // Confirmation de présence ou absence du prospect (statuts existants du CRM).
+      if ('status' in body) {
+        const next = oneOf(body.status, ['confirmed', 'no_show', 'completed'], 'statut', a.status)
+        if (next === 'completed') body.stage ??= 'completed'
+        else a.status = next
+      }
+      if ('stage' in body) {
+        const stage = oneOf(body.stage, SALES_STAGES, 'résultat', prevStage)
+        if (prevStage === 'won' && stage !== 'won') throw httpError(409, 'un deal gagné ne peut plus changer de résultat')
+        if (MET_STAGES.has(stage) && stage !== prevStage) {
+          if (!meetingHappened(a)) throw httpError(409, 'ce rendez-vous n’a pas encore eu lieu : démarrez-le avant d’indiquer son résultat')
+          // Clôturer une rencontre demande un compte rendu.
+          if (String(a.meetingSummary ?? a.fieldReport ?? '').trim().length < 10) throw httpError(400, 'rédigez le compte rendu de la rencontre (10 caractères minimum) avant d’indiquer le résultat')
+        }
+        const proposal = proposalOf(body, stage === 'won' && !a.proposal)
+        if (proposal !== undefined) a.proposal = proposal
+        if (stage === 'follow_up') {
+          const followUpAt = optDate(body.followUpAt, 'date de relance')
+          if (!followUpAt) throw httpError(400, 'date de relance requise')
+          if (followUpAt < casablancaDay()) throw httpError(400, 'la date de relance doit être aujourd’hui ou plus tard')
+          a.followUpAt = followUpAt
+        } else if (stage !== prevStage) a.followUpAt = null
+        if (stage === 'lost') a.lostReason = text(body.lostReason, 1000, 'motif de perte', { required: true })
+        if (stage === 'won') {
+          const reg = convertProspect(user, a, body)
+          a.convertedRegistrationId = reg.id
+        }
+        a.salesStage = stage
+        if (stage !== prevStage) a.salesStageAt = nowIso()
+        // Clôture le jour même avant l'heure prévue : le reste du créneau redevient disponible.
+        if (MET_STAGES.has(stage) && prevStage === 'scheduled') {
+          a.finishedAt = nowIso()
+          if (a.date === casablancaDay() && casablancaTime() > a.start && casablancaTime() < a.end) a.actualEnd = casablancaTime()
+        }
+        // Synchronisation avec le statut du rendez-vous et la fiche contact du CRM.
+        if (MET_STAGES.has(stage)) a.status = 'completed'
+        if (stage === 'cancelled') a.status = 'cancelled'
+        const c = contactById(a.contactId)
+        if (c) {
+          c.salesStage = stage
+          c.appointmentStatus = a.status
+          if (stage === 'won' || stage === 'completed') c.status = 'completed'
+          else if (stage === 'lost') c.status = 'not_interested'
+          else if (stage === 'follow_up' || stage === 'negotiation') c.status = 'interested'
+          c.updatedAt = nowIso()
+        }
+        if (stage !== prevStage) changes.push(`Résultat : ${SALES_STAGE_LABELS[prevStage]} → ${SALES_STAGE_LABELS[stage]}${stage === 'follow_up' ? ` (relance le ${a.followUpAt})` : ''}${stage === 'lost' ? ` (${a.lostReason})` : ''}${stage === 'won' && a.proposal ? ` · ${proposalLabel(a.proposal)}` : ''}`)
+      }
+      } catch (error) {
+        restore(a, before)
+        if (contact0 && contactBefore) restore(contact0, contactBefore)
+        throw error
+      }
+      if (a.status !== prevStatus && !('stage' in body)) changes.push(`Statut : ${settings().labels.appointment[prevStatus]} → ${settings().labels.appointment[a.status]}`)
+      if (!changes.length) return send(200, fieldAppointmentOut(a, { withHistory: true }))
+      // Les notes privées ne sont jamais tracées en détail dans l'historique partagé.
+      record(a, changes.join(' · '))
+      const stageChanged = stageOf(a) !== prevStage
+      if (stageChanged || a.status !== prevStatus) {
+        notify([a.agentId, ...adminIds()].filter((x) => x && x !== user.id), stageOf(a) === 'cancelled' ? 'appointment.cancelled' : a.status === 'confirmed' ? 'appointment.confirmed' : 'appointment.rescheduled', 'Rendez-vous mis à jour par le commercial', `${a.title} · ${stageChanged ? SALES_STAGE_LABELS[stageOf(a)] : settings().labels.appointment[a.status]}`, { appointmentId: a.id })
+      }
+      log(user, 'appointment.updated', 'appointment', a.id, { changes: changes.filter((x) => x !== 'Notes privées'), by: 'commercial' })
+      saveDb(db)
+      return send(200, fieldAppointmentOut(a, { withHistory: true }))
+    }
+    return send(404, { error: 'route inconnue' })
   }
 
   /* ---------- Métriques ---------- */
@@ -732,6 +1196,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   /* ================================================================== */
   async function handle(req, res, url, user, cors) {
     if (!url.pathname.startsWith('/api/crm/')) return false
+    if (url.pathname.startsWith('/api/crm/field/')) return handleField(req, res, url, user, cors)
     if (!isCrmUser(user)) { json(res, 403, { error: 'accès CRM réservé aux administrateurs et aux agents' }, cors); return true }
     if (user.status === 'suspended' || user.active === false) { json(res, 403, { error: 'compte suspendu' }, cors); return true }
     const path = url.pathname.slice('/api/crm'.length)
@@ -795,7 +1260,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       const email = optEmail(body.email)
       if (!email) throw httpError(400, 'e-mail requis')
       if (db.users.some((u) => lower(u.email) === email)) throw httpError(409, 'cet e-mail possède déjà un compte')
-      const role = oneOf(body.role, Object.keys(CRM_ROLES), 'rôle', 'agent')
+      const role = oneOf(body.role === 'agent' ? 'crm' : body.role, Object.keys(CRM_ROLES), 'rôle', 'crm')
       const status = oneOf(body.status, USER_STATUSES, 'statut', 'active')
       const mode = body.password ? 'password' : 'invite'
       const newUser = {
@@ -838,7 +1303,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
           target.email = changes.email = email
         }
         if ('role' in body) {
-          const role = oneOf(body.role, Object.keys(CRM_ROLES), 'rôle', target.role)
+          const role = oneOf(body.role === 'agent' ? 'crm' : body.role, Object.keys(CRM_ROLES), 'rôle', target.role)
           if (target.id === user.id && role !== target.role) throw httpError(400, 'vous ne pouvez pas changer votre propre rôle')
           target.role = changes.role = role
           target.orgIds = role === 'admin' ? ['*'] : []
@@ -1203,12 +1668,36 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       return send(200, callOut(call))
     }
 
+    /* ---------- Commerciaux disponibles pour un créneau ---------- */
+    if (path === '/commercials' && M === 'GET') {
+      if (!can(user, 'appointments.create') && !can(user, 'appointments.edit')) throw httpError(403, 'permission refusée')
+      const date = optDate(q.get('date'), 'date'), start = String(q.get('start') || ''), end = String(q.get('end') || '')
+      const exceptId = q.get('appointmentId') || null
+      const valid = date && TIME_RE.test(start) && TIME_RE.test(end) && end > start
+      // Lieu du rendez-vous : coordonnées saisies, sinon celles du rendez-vous ou du contact (jamais inventées).
+      const appt = exceptId ? apptById(exceptId) : null
+      const contact = q.get('contactId') ? contactById(q.get('contactId')) : appt ? contactById(appt.contactId) : null
+      if (appt && !appointmentVisible(user, appt)) throw httpError(404, 'rendez-vous introuvable')
+      if (contact && !contactVisible(user, contact)) throw httpError(404, 'contact introuvable')
+      const qLat = q.get('lat'), qLng = q.get('lng')
+      const typed = qLat !== null && qLat !== '' && qLng !== null && qLng !== '' ? { lat: optCoord(qLat, -90, 90, 'latitude'), lng: optCoord(qLng, -180, 180, 'longitude') } : null
+      const coords = typed || (appt ? appointmentCoords(appt) : contact && hasCoords(contact) ? { lat: contact.lat, lng: contact.lng } : { lat: null, lng: null })
+      const where = { ...coords, city: String(q.get('city') || appt?.city || contact?.city || ''), online: q.get('mode') === 'online' }
+      const rows = commercials().map((u) => ({ id: u.id, name: u.name || u.email, ...(valid ? commercialState(u, date, start, end, exceptId, where) : { state: null }), slots: date ? slotsOf(u).filter((x) => x.date === date).map(({ start: s0, end: e0, place }) => ({ start: s0, end: e0, place: place ? { label: place.label, radiusKm: place.radiusKm } : null })) : [] }))
+      const rank = (r) => (r.state === 'available' ? 0 : 1)
+      const dist = (r) => (r.distanceKm ?? (r.sameCity ? 0.5 : r.sameCity === false ? 5000 : 1000))
+      rows.sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b) || a.name.localeCompare(b.name, 'fr'))
+      const best = rows[0]?.state === 'available' && !where.online && (rows[0].distanceKm !== null || rows[0].sameCity) ? rows[0].id : null
+      return send(200, { rows, recommendedId: best, location: { known: hasCoords(where), online: where.online, city: where.city }, travelSpeedKmh: travelSpeed() })
+      return send(200, { rows })
+    }
+
     /* ---------- Rendez-vous ---------- */
     if (path === '/appointments' && M === 'GET') {
       need(user, 'appointments.view')
       const f = readFilters(q)
       const sc = scopeOf(user)
-      const list = db.crmAppointments.filter((a) => appointmentVisible(user, a, sc) && inRange(a.date, f.from, f.to) && (!f.agentId || a.agentId === f.agentId) && (!f.campaignId || a.campaignId === f.campaignId) && (!f.databaseId || a.databaseId === f.databaseId) && (!f.appointmentStatus || a.status === f.appointmentStatus) && (!f.city || lower(a.city) === lower(f.city)) && (!q.get('contactId') || a.contactId === q.get('contactId'))).map(appointmentOut).filter((a) => !f.q || `${a.title} ${a.contactName} ${a.phone} ${a.address} ${a.city} ${a.agentName}`.toLowerCase().includes(f.q))
+      const list = db.crmAppointments.filter((a) => appointmentVisible(user, a, sc) && inRange(a.date, f.from, f.to) && (!f.agentId || a.agentId === f.agentId) && (!q.get('commercialId') || a.commercialId === q.get('commercialId')) && (!f.campaignId || a.campaignId === f.campaignId) && (!f.databaseId || a.databaseId === f.databaseId) && (!f.appointmentStatus || a.status === f.appointmentStatus) && (!f.city || lower(a.city) === lower(f.city)) && (!q.get('contactId') || a.contactId === q.get('contactId'))).map(appointmentOut).filter((a) => !f.q || `${a.title} ${a.contactName} ${a.phone} ${a.address} ${a.city} ${a.agentName}`.toLowerCase().includes(f.q))
       if (q.get('all') === '1') return send(200, { rows: list.slice(0, 3000), total: list.length })
       return send(200, paginate(list, q, { date: (a) => `${a.date}${a.start}`, contact: (a) => lower(a.contactName), agent: (a) => lower(a.agentName), status: (a) => a.status, city: (a) => lower(a.city) }))
     }
@@ -1226,14 +1715,18 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         address: text(body.address ?? c.address, 240, 'adresse'), city: text(body.city ?? c.city, 100, 'ville'), region: text(body.region ?? c.region, 100, 'région'),
         lat: optCoord(body.lat ?? c.lat, -90, 90, 'latitude'), lng: optCoord(body.lng ?? c.lng, -180, 180, 'longitude'),
         type: text(body.type, 80, 'type') || s.appointments.types[0] || '', status: oneOf(body.status, ['pending', 'confirmed'], 'statut', 'pending'), notes: text(body.notes, 4000, 'notes'),
+        meetingMode: oneOf(body.meetingMode, ['physical', 'online'], 'type de rencontre', /visio/i.test(String(body.type || '')) ? 'online' : 'physical'), requirements: text(body.requirements, 4000, 'besoins du prospect'),
         campaignId: campaignOfContact(c), databaseId: c.databaseId, createdBy: user.id, createdAt: nowIso(), updatedAt: nowIso(),
         history: [{ at: nowIso(), by: user.id, byName: user.name, action: 'Création' }],
       }
       validateAppointment(a)
+      a.commercialId = checkCommercial(body.commercialId, a)
+      if (a.commercialId) a.salesStage = 'scheduled'
       db.crmAppointments.push(a)
       c.appointmentStatus = a.status; c.status = 'appointment_booked'; c.updatedAt = nowIso()
       if (body.callId) { const call = db.crmCalls.find((x) => x.id === body.callId && x.contactId === c.id); if (call) call.appointmentId = a.id }
       notify([a.agentId, ...adminIds()].filter((x) => x !== user.id), 'appointment.created', 'Nouveau rendez-vous', `${a.title} · ${a.date} ${a.start}`, { appointmentId: a.id })
+      if (a.commercialId) notify([a.commercialId], 'appointment.created', 'Nouveau rendez-vous sur le terrain', `${a.title} · ${a.date} ${a.start}${a.city ? ` · ${a.city}` : ''}`, { appointmentId: a.id })
       log(user, 'appointment.created', 'appointment', a.id, { contactId: c.id, date: a.date })
       saveDb(db)
       return send(201, appointmentOut(a))
@@ -1246,9 +1739,14 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       if (M === 'PATCH') {
         need(user, 'appointments.edit')
         if (!isCrmAdmin(user) && a.agentId !== user.id) throw httpError(403, 'ce rendez-vous est suivi par un autre agent')
-        const prev = { date: a.date, start: a.start, end: a.end, status: a.status, agentId: a.agentId }
+        const prev = { date: a.date, start: a.start, end: a.end, status: a.status, agentId: a.agentId, commercialId: a.commercialId || null, lat: a.lat, lng: a.lng, meetingMode: a.meetingMode }
+        const snapshot = structuredClone(a)
+        let moved = false
+        try {
         for (const k of ['title', 'address', 'city', 'region', 'type']) if (k in body) a[k] = text(body[k], k === 'address' ? 240 : 160, k)
         if ('notes' in body) a.notes = text(body.notes, 4000, 'notes')
+        if ('requirements' in body) a.requirements = text(body.requirements, 4000, 'besoins du prospect')
+        if ('meetingMode' in body) a.meetingMode = oneOf(body.meetingMode, ['physical', 'online'], 'type de rencontre', a.meetingMode || 'physical')
         if ('phone' in body) a.phone = normalizePhone(body.phone)
         if ('lat' in body || 'lng' in body) { a.lat = optCoord(body.lat, -90, 90, 'latitude'); a.lng = optCoord(body.lng, -180, 180, 'longitude') }
         if ('date' in body) a.date = optDate(body.date, 'date')
@@ -1256,18 +1754,34 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         if ('end' in body) a.end = String(body.end || '')
         if ('agentId' in body && isCrmAdmin(user)) { if (body.agentId && !isCrmUser(userById(body.agentId))) throw httpError(400, 'agent introuvable'); a.agentId = body.agentId || null }
         validateAppointment(a)
-        const moved = a.date !== prev.date || a.start !== prev.start
+        const nextCommercial = 'commercialId' in body ? (body.commercialId || null) : prev.commercialId
+        const timeChanged = a.date !== prev.date || a.start !== prev.start || a.end !== prev.end
+        const placeChanged = a.lat !== prev.lat || a.lng !== prev.lng || a.meetingMode !== prev.meetingMode
+        if (nextCommercial && (nextCommercial !== prev.commercialId || timeChanged || placeChanged)) a.commercialId = checkCommercial(nextCommercial, a)
+        else a.commercialId = nextCommercial
+        if (a.commercialId && !a.salesStage) a.salesStage = 'scheduled'
+        moved = a.date !== prev.date || a.start !== prev.start
+        // Le CRM a traité la demande de report du commercial (nouveau créneau ou réaffectation).
+        if (a.rescheduleRequest?.status === 'open' && (moved || a.commercialId !== prev.commercialId || body.rescheduleHandled === true)) a.rescheduleRequest = { ...a.rescheduleRequest, status: 'handled', handledAt: nowIso(), handledBy: user.id }
         if ('status' in body) a.status = oneOf(body.status, APPOINTMENT_STATUSES, 'statut', a.status)
         else if (moved && ['pending', 'confirmed'].includes(a.status)) a.status = 'rescheduled'
+        } catch (error) {
+          for (const k of Object.keys(a)) if (!(k in snapshot)) delete a[k]
+          Object.assign(a, snapshot)
+          throw error
+        }
         const changes = []
         if (moved) changes.push(`Reporté du ${prev.date} ${prev.start} au ${a.date} ${a.start}`)
         if (a.status !== prev.status) changes.push(`Statut : ${settings().labels.appointment[prev.status]} → ${settings().labels.appointment[a.status]}`)
         if (a.agentId !== prev.agentId) changes.push(`Agent : ${userById(a.agentId)?.name || 'aucun'}`)
+        if (a.commercialId !== prev.commercialId) changes.push(`Commercial : ${userById(a.commercialId)?.name || 'aucun'}`)
         a.updatedAt = nowIso()
         a.history = [...(a.history || []), { at: nowIso(), by: user.id, byName: user.name, action: changes.join(' · ') || 'Modification' }].slice(-100)
         const c = contactById(a.contactId)
         if (c) { c.appointmentStatus = a.status; if (a.status === 'completed') c.status = 'completed'; c.updatedAt = nowIso() }
-        const recipients = [a.agentId, ...adminIds()].filter((x) => x && x !== user.id)
+        const recipients = [a.agentId, a.commercialId, ...adminIds()].filter((x, i, all) => x && x !== user.id && all.indexOf(x) === i)
+        if (a.commercialId && a.commercialId !== prev.commercialId) notify([a.commercialId], 'appointment.created', 'Nouveau rendez-vous sur le terrain', `${a.title} · ${a.date} ${a.start}${a.city ? ` · ${a.city}` : ''}`, { appointmentId: a.id })
+        if (prev.commercialId && prev.commercialId !== a.commercialId) notify([prev.commercialId], 'appointment.cancelled', 'Rendez-vous retiré', `${a.title} · ${prev.date} ${prev.start}`, { appointmentId: a.id })
         if (a.status !== prev.status && a.status === 'confirmed') notify(recipients, 'appointment.confirmed', 'Rendez-vous confirmé', `${a.title} · ${a.date} ${a.start}`, { appointmentId: a.id })
         if (a.status !== prev.status && a.status === 'cancelled') notify(recipients, 'appointment.cancelled', 'Rendez-vous annulé', `${a.title} · ${a.date} ${a.start}`, { appointmentId: a.id })
         if (moved) notify(recipients, 'appointment.rescheduled', 'Rendez-vous reporté', `${a.title} · nouveau créneau ${a.date} ${a.start}`, { appointmentId: a.id })
@@ -1480,7 +1994,9 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         const dur = Number(v.defaultDurationMin)
         if (!Number.isInteger(dur) || dur < 5 || dur > 480) throw httpError(400, 'durée par défaut invalide (5 à 480 minutes)')
         if (!TIME_RE.test(v.workdayStart) || !TIME_RE.test(v.workdayEnd) || v.workdayEnd <= v.workdayStart) throw httpError(400, 'horaires de travail invalides')
-        s.appointments = { defaultDurationMin: dur, types: types.length ? types : s.appointments.types, agentsCanCreate: v.agentsCanCreate !== false, workdayStart: v.workdayStart, workdayEnd: v.workdayEnd }
+        const speed = v.travelSpeedKmh === undefined ? Number(s.appointments.travelSpeedKmh) || 40 : Number(v.travelSpeedKmh)
+        if (!Number.isInteger(speed) || speed < 10 || speed > 120) throw httpError(400, 'vitesse moyenne de trajet invalide (10 à 120 km/h)')
+        s.appointments = { defaultDurationMin: dur, types: types.length ? types : s.appointments.types, agentsCanCreate: v.agentsCanCreate !== false, workdayStart: v.workdayStart, workdayEnd: v.workdayEnd, travelSpeedKmh: speed }
       } else if (section === 'calls') {
         const rem = Number(v.callbackReminderMinutes), days = Number(v.inactivityAlertDays)
         if (!Number.isInteger(rem) || rem < 0 || rem > 1440) throw httpError(400, 'délai de rappel invalide')

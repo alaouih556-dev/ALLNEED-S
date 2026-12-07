@@ -3067,3 +3067,76 @@ ol.am-where-steps{margin:0;padding:0;list-style:none}
 .an-shell .an-main.an-main .mp-card .mp-card-head{background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;padding:0!important;border-radius:0!important}
 .an-shell .an-main.an-main .mp-card .mp-card-ic{background:color-mix(in srgb,var(--an-accent) 12%,transparent)!important;border:0!important;box-shadow:none!important}
 .an-shell[data-mode="dark"] .an-main.an-main .mp-card .mp-card-ic{background:color-mix(in srgb,var(--an-accent) 22%,transparent)!important}
+.st-job-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+
+/* ---------- Espace commercial (cm-*) : s'appuie sur les jetons --an-* du shell, clair et sombre ---------- */
+.cm-kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.cm-row{display:flex;align-items:center;gap:16px;padding:14px 20px}
+.cm-when{display:flex;flex-direction:column;width:132px;flex-shrink:0;font-size:13px;color:var(--an-muted)}
+.cm-when strong{color:var(--an-text);font-size:14px}
+.cm-actions{display:flex;gap:6px;flex-shrink:0}
+.cm-progress{position:relative;height:22px;border-radius:999px;background:var(--an-surface-2,#f1f5f9);border:1px solid var(--an-line);overflow:hidden}
+.cm-progress i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--an-accent) 78%,transparent);border-radius:999px;transition:width .4s ease}
+.cm-progress span{position:relative;display:block;text-align:center;font-size:12px;line-height:20px;font-weight:700;color:var(--an-text)}
+.cm-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 16px}
+.cm-filters > *{flex:0 1 180px;min-width:140px;width:auto}
+.cm-filters > .cm-search{flex:1 1 260px}
+.cm-filters > button,.cm-filters > .an-seg{flex:0 0 auto;min-width:0}
+.cm-filters > .ml-auto{flex:1 1 0;min-width:0}
+.cm-search{display:flex;align-items:center;gap:6px;min-width:220px;color:var(--an-muted)}
+.cm-search input{flex:1}
+.cm-card{border:1px solid var(--an-line);border-radius:14px;background:var(--an-surface);padding:16px;display:flex;flex-direction:column;gap:10px}
+.cm-card-when{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--an-muted)}
+.cm-card-when strong{color:var(--an-text)}
+.cm-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 16px;margin:0;font-size:13px}
+.cm-facts dt{color:var(--an-muted);font-size:12px}
+.cm-facts dd{margin:0;color:var(--an-text);overflow-wrap:anywhere}
+.cm-note{font-size:13px;color:var(--an-text-2,var(--an-text));background:var(--an-surface-2,#f8fafc);border-radius:10px;padding:8px 10px;white-space:pre-line}
+.cm-card-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.cm-detail{display:grid;margin:0}
+.cm-detail > div{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:12px;padding:10px 20px;border-top:1px solid var(--an-line);font-size:14px}
+.cm-detail > div:first-child{border-top:0}
+.cm-detail dt{color:var(--an-muted)}
+.cm-detail dd{margin:0;color:var(--an-text);white-space:pre-line;overflow-wrap:anywhere}
+.cm-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--an-line)}
+.cm-cal-head{padding:8px;font-size:12px;font-weight:600;color:var(--an-muted);text-align:center;border-bottom:1px solid var(--an-line)}
+.cm-cal-cell{min-height:96px;padding:6px;border-right:1px solid var(--an-line);border-bottom:1px solid var(--an-line);display:flex;flex-direction:column;gap:3px;min-width:0}
+.cm-cal-cell:nth-child(7n){border-right:0}
+.cm-cal-cell.is-empty{background:var(--an-surface-2,#f8fafc)}
+.cm-cal-cell.is-today .cm-cal-num{background:var(--an-accent);color:#fff}
+.cm-cal-num{align-self:flex-start;font-size:12px;font-weight:600;color:var(--an-text);border-radius:999px;min-width:22px;height:22px;display:inline-grid;place-items:center;padding:0 5px}
+.cm-cal-item{display:block;font-size:11.5px;line-height:1.3;padding:3px 6px;border-radius:6px;color:var(--an-text);background:color-mix(in srgb,var(--c) 14%,transparent);border-left:3px solid var(--c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm-cal-item:hover{background:color-mix(in srgb,var(--c) 24%,transparent)}
+.cm-table{width:100%;border-collapse:collapse;font-size:14px}
+.cm-table th{text-align:left;font-size:12px;font-weight:600;color:var(--an-muted);padding:10px 16px;border-bottom:1px solid var(--an-line);white-space:nowrap}
+.cm-table td{padding:12px 16px;border-bottom:1px solid var(--an-line);color:var(--an-text);vertical-align:middle}
+.cm-table tr:last-child td{border-bottom:0}
+.cm-chart{padding:12px 16px 8px}
+.cm-chart svg{width:100%;height:auto;display:block;overflow:visible}
+.cm-chart g{outline:none}
+.cm-grid{stroke:var(--an-line);stroke-width:1;stroke-dasharray:3 4}
+.cm-baseline{stroke:var(--an-line);stroke-width:1.5}
+.cm-bar{fill:color-mix(in srgb,var(--an-accent) 78%,transparent);transition:fill .15s}
+.cm-bar.is-hover{fill:var(--an-accent)}
+.cm-axis{font-size:11px;fill:var(--an-muted)}
+.cm-value{font-size:12px;font-weight:700;fill:var(--an-text)}
+.cm-price{display:flex;flex-direction:column;align-items:flex-end;padding:14px 20px;border-radius:14px;background:color-mix(in srgb,var(--an-accent) 9%,transparent)}
+.cm-price strong{font-size:40px;line-height:1;color:var(--an-text);font-variant-numeric:tabular-nums}
+.cm-price span{font-size:13px;color:var(--an-muted)}
+.cm-shot{margin:0;border:1px solid var(--an-line);border-radius:12px;overflow:hidden;background:var(--an-surface-2,#f8fafc)}
+.cm-shot img{display:block;width:100%;height:auto}
+.cm-shot figcaption{font-size:12px;color:var(--an-muted);padding:8px 12px}
+@media (max-width:640px){
+  .cm-row{flex-wrap:wrap;padding:12px 16px}
+  .cm-when{width:auto;flex-direction:row;gap:8px}
+  .cm-hide-sm{display:none}
+  .cm-detail > div{grid-template-columns:1fr;gap:2px;padding:10px 16px}
+  .cm-cal-cell{min-height:64px;padding:3px}
+  .cm-cal-item{font-size:0;padding:0;height:6px;border-left-width:0;background:var(--c)}
+  .cm-search{min-width:0;width:100%}
+}
+@media print{
+  .an-shell aside,.an-shell header,.cm-present .an-page-actions,.cm-present button{display:none!important}
+  .cm-present details{display:block}
+  .cm-present details > p{display:block}
+}

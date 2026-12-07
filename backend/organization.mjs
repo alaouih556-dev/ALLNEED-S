@@ -19,7 +19,7 @@ export const DEPARTMENTS = [
     id: 'commercial',
     name: 'Service Commerciale',
     teams: [
-      { id: 'teleprospection', name: 'Teleprospection — CRM / Call Center', role: 'agent' },
+      { id: 'teleprospection', name: 'Teleprospection — CRM / Call Center', role: 'crm' },
       { id: 'account-manager', name: 'Account Manager', role: 'concierge' },
     ],
   },
@@ -292,7 +292,6 @@ export function createOrganization({ db, saveDb, json, readBody, audit, createIn
   const roleFor = (position, currentRole) => {
     if (!position.teamId) return currentRole && MANAGEABLE_ROLES.has(currentRole) ? currentRole : 'staff'
     const teamRole = teamById(position.teamId).role
-    if (teamRole === 'agent' && currentRole === 'crm') return 'crm'
     return teamRole
   }
 

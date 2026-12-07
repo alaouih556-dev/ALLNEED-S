@@ -1,4 +1,4 @@
-// Vérifie la configuration des 7 secteurs : alignement API, traductions, pages et données de l'univers.
+// Vérifie la configuration des 9 secteurs : alignement API, traductions, pages et données de l'univers.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { SECTOR_CATALOG } from '../backend/sectors.mjs'
@@ -9,13 +9,19 @@ import { EXPERIENCES, assessmentFor, sectorExperiencePairs } from '../src/sector
 
 const { phrases } = JSON.parse(readFileSync(new URL('../src/i18n/en.json', import.meta.url), 'utf8'))
 
-assert.equal(SECTORS_CONFIG.length, 7)
+assert.equal(SECTORS_CONFIG.length, 9)
 assert.deepEqual(SECTOR_CATALOG.map(({ slug, key, label }) => ({ slug, key, label })), SECTORS_CONFIG.map((s) => ({ slug: s.slug, key: s.key, label: s.label.fr })), 'API et frontend doivent déclarer les mêmes secteurs')
 assert.equal(getSector('tourisme')?.slug, 'tourisme-hotellerie-restauration')
 assert.equal(getSector('enseignement')?.slug, 'enseignement-prive')
 assert.equal(getSector('inconnu'), null)
 assert.equal(isDiagnosticPending('sante'), false)
 assert.equal(isDiagnosticPending('btp-immobilier'), true)
+// Anciennes valeurs stockées : la clé « btp-immobilier » reste le secteur BTP, « services-artisanat » l'artisanat.
+assert.equal(getSector('btp-immobilier')?.label.fr, 'BTP (aménagement / décoration / tapisserie)')
+assert.equal(getSector('services-artisanat')?.label.fr, 'Artisanat & professions libérales')
+assert.equal(getSector('immobilier')?.slug, 'immobilier')
+assert.equal(getSector('animalerie-veterinaire')?.label.fr, 'Animalerie & vétérinaire')
+assert.equal(getSector('sante')?.label.fr, 'Santé (médical / paramédical)')
 
 const pairs = []
 const collect = (value) => {
@@ -70,4 +76,4 @@ assert.equal(new Set(questionSets).size, SECTORS_CONFIG.length, 'chaque secteur 
 assert.equal(new Set(Object.values(EXPERIENCES).map((e) => e.hero.title.fr)).size, SECTORS_CONFIG.length, 'chaque secteur doit avoir son propre message principal')
 for (const [fr, en] of sectorExperiencePairs()) assert.equal(phrases[fr], en, `traduction manquante ou différente : ${fr}`)
 
-console.log('OK secteurs: 7 secteurs · API alignée · pages · traductions · univers · expérience par secteur')
+console.log('OK secteurs: 9 secteurs · API alignée · pages · traductions · univers · expérience par secteur')

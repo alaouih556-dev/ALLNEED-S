@@ -1,54 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState, type LinkProps } from '@tanstack/react-router'
-import {
-  BarChart3,
-  Bell,
-  Briefcase,
-  Building2,
-  CalendarDays,
-  ChevronDown,
-  ChevronRight,
-  Check,
-  Monitor,
-  Moon,
-  Palette,
-  Sun,
-  Home,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Sparkles,
-  ClipboardCheck,
-  ClipboardList,
-  FileText,
-  Gauge,
-  Inbox,
-  LayoutDashboard,
-  LineChart,
-  LogOut,
-  Menu,
-  MessageSquare,
-  Network,
-  Receipt,
-  RefreshCcw,
-  FileSearch,
-  UserRound,
-  UserRoundCog,
-  UsersRound,
-  X,
-  BadgeCheck,
-  Presentation,
-  Contact as ContactIcon,
-  Database,
-  PhoneCall,
-  MapPinned,
-  Megaphone,
-  Settings,
-  Activity,
-  Globe2,
-  Hammer,
-  Plus,
-} from 'lucide-react'
+import { BarChart3, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Check, Monitor, Moon, Palette, Sun, Home, PanelLeftClose, PanelLeftOpen, Search, Sparkles, ClipboardCheck, ClipboardList, FileText, Gauge, Inbox, LayoutDashboard, LineChart, LogOut, Menu, MessageSquare, Network, Receipt, RefreshCcw, FileSearch, UserRound, UserRoundCog, UsersRound, X, BadgeCheck, Presentation, Contact as ContactIcon, Database, PhoneCall, MapPinned, Megaphone, Settings, Activity, Globe2, Hammer, Plus, CalendarCheck2 } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { canAccessSalesPresentation, useAuth, type AuthUser } from '@/features/auth/AuthContext'
 import { useCrmOptional } from '@/features/crm/core'
@@ -152,6 +104,19 @@ function buildClientNav(
 
 
 /** Account Manager : d'abord le travail du jour, puis le suivi des clients étape par étape, puis le reste. */
+/** Commercial terrain : ses disponibilités, les rendez-vous que le CRM lui confie, la carte. */
+function buildCommercialNav(): NavItem[] {
+  return [
+    { group: 'Mon activité', label: 'Tableau de bord', to: '/commercial' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Mes rendez-vous', to: '/commercial/rendez-vous' as any, icon: <CalendarCheck2 className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Mes clients', to: '/commercial/clients' as any, icon: <Building2 className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Présentation SaaS', to: '/commercial/presentation-saas' as any, icon: <Presentation className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Ma performance', to: '/commercial/performance' as any, icon: <LineChart className="h-4 w-4" /> },
+    { group: 'Mon compte', label: 'Mes disponibilités', to: '/commercial/disponibilites' as any, icon: <CalendarDays className="h-4 w-4" /> },
+    { group: 'Mon compte', label: 'Mon profil', to: '/mon-profil' as any, icon: <UserRound className="h-4 w-4" /> },
+  ]
+}
+
 function buildConciergeNav(): NavItem[] {
   return [
     { group: 'Mon travail', label: 'Accueil', to: '/account-manager' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -254,12 +219,13 @@ function buildCrmNav(perms: string[], isAdmin: boolean, userId?: string, salesAc
 }
 
 /** Studio IA et sites web : mêmes entrées dans tous les espaces, selon les droits renvoyés par le serveur. */
-function withProjectTools(nav: NavItem[], user: AuthUser | null): NavItem[] {
+function withProjectTools(nav: NavItem[], user: AuthUser | null, { studio = true }: { studio?: boolean } = {}): NavItem[] {
   const tools = user?.tools
   if (!tools) return nav
   const group = 'Studio & sites web'
   const items: NavItem[] = []
-  if (tools.studio) items.push({ group, label: 'Studio IA', to: '/studio-ia' as any, icon: <Sparkles className="h-4 w-4" /> })
+  // Studio IA n'apparaît pas dans l'espace CRM.
+  if (tools.studio && studio) items.push({ group, label: 'Studio IA', to: '/studio-ia' as any, icon: <Sparkles className="h-4 w-4" /> })
   if (tools.websiteAdmin) items.push({ group, label: 'Demandes de sites', to: '/admin/sites-web' as any, icon: <Globe2 className="h-4 w-4" /> })
   if (tools.websites) {
     items.push({ group, label: 'Créer un site', to: '/sites-web/nouveau' as any, icon: <Plus className="h-4 w-4" /> })
@@ -279,6 +245,7 @@ const VARIANT_META = {
   admin: { label: 'Administration', badge: 'Admin', palette: 'bordeaux' },
   concierge: { label: 'Account Manager', badge: 'Account Manager', palette: 'bordeaux' },
   crm: { label: 'CRM', badge: 'CRM', palette: 'bordeaux' },
+  commercial: { label: 'Commercial', badge: 'Commercial', palette: 'bordeaux' },
   client: { label: 'Espace client', badge: 'Client', palette: 'bordeaux' },
 } as const
 
@@ -305,7 +272,7 @@ export function AppShell({
   variant,
 }: {
   children: ReactNode
-  variant: 'client' | 'admin' | 'concierge' | 'crm' | 'org'
+  variant: 'client' | 'admin' | 'concierge' | 'crm' | 'org' | 'commercial'
 }) {
   const { state, user } = useDemo()
   const crm = useCrmOptional()
@@ -327,7 +294,7 @@ export function AppShell({
     name: auth.user.name,
     email: auth.user.email,
     avatarUrl: auth.user.avatarUrl ?? null,
-    roleLabel: auth.user.role === 'admin' ? 'PDG' : auth.user.role === 'staff' ? (org?.me?.position.levelLabel ?? 'Équipe interne') : auth.user.role === 'concierge' ? 'Account Manager' : auth.user.role === 'agent' ? 'Agent CRM' : auth.user.role === 'crm' ? 'CRM' : auth.user.role === 'manager' ? 'Responsable' : auth.user.role === 'collaborateur' ? 'Collaborateur' : user.roleLabel,
+    roleLabel: auth.user.role === 'admin' ? 'PDG' : auth.user.role === 'staff' ? (org?.me?.position.levelLabel ?? 'Équipe interne') : auth.user.role === 'concierge' ? 'Account Manager' : auth.user.role === 'agent' || auth.user.role === 'crm' ? 'Agent CRM' : auth.user.role === 'sales' ? 'Commercial' : auth.user.role === 'manager' ? 'Responsable' : auth.user.role === 'collaborateur' ? 'Collaborateur' : user.roleLabel,
   } : user
 
   const unread = auth.status === 'authenticated' ? 0 : state.threads.reduce((acc, t) => acc + t.unread, 0)
@@ -335,7 +302,7 @@ export function AppShell({
   const clientOrg = auth.status === 'authenticated' ? auth.user?.organization : state.orgs.find((org) => org.id === user.orgId)
   const modules = clientModules(auth.user?.organization ?? null)
   const saasAccess = orgSaasActive(auth.user?.organization ?? null)
-  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : buildClientNav(modules, unread, pendingDocs, saasAccess), auth.user)
+  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : variant === 'commercial' ? buildCommercialNav() : buildClientNav(modules, unread, pendingDocs, saasAccess), auth.user, { studio: variant !== 'crm' && variant !== 'commercial' })
   const current = [...nav].sort((a, b) => String(b.to).length - String(a.to).length).find((item) => {
     const to = String(item.to).replace(/\/$/, '')
     return pathname === to || pathname === `${to}/` || (to.split('/').length > 2 && pathname.startsWith(`${to}/`))
@@ -375,7 +342,7 @@ export function AppShell({
     void navigate({ to: '/' })
   }
 
-  const subtitle = variant === 'org' ? (org?.me?.position.levelLabel ?? 'Organisation') : variant === 'crm' ? (crm?.me?.crmName ?? 'CRM') : variant === 'admin' ? 'Pilotage ALLNEEDS' : variant === 'concierge' ? 'Entreprises attribuées' : clientOrg ? `${clientOrg.sector ?? 'Entreprise'} · accès sécurisé` : 'Votre espace ALLNEEDS'
+  const subtitle = variant === 'commercial' ? 'Rendez-vous sur le terrain' : variant === 'org' ? (org?.me?.position.levelLabel ?? 'Organisation') : variant === 'crm' ? (crm?.me?.crmName ?? 'CRM') : variant === 'admin' ? 'Pilotage ALLNEEDS' : variant === 'concierge' ? 'Entreprises attribuées' : clientOrg ? `${clientOrg.sector ?? 'Entreprise'} · accès sécurisé` : 'Votre espace ALLNEEDS'
   const orgName = variant === 'client' ? (clientOrg?.name ?? 'Espace client') : null
   const profilePath = variant === 'client' ? '/app/parametres' : '/mon-profil'
 

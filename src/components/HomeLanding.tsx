@@ -55,7 +55,7 @@ const POURQUOI = [
 ]
 
 const STATS = [
-  { value: '0 DH', label: 'Gratuit', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
+  { value: '0', label: 'Gratuit', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
   { value: '30 min', label: 'Un rendez-vous', detail: 'Le temps d’analyser les enjeux d’organisation de votre structure.' },
   { value: '3', label: 'Priorités', detail: 'Vous repartez avec trois priorités et des pistes d’action adaptées.' },
   { value: '0', label: 'Engagement', detail: 'Vous décidez librement de poursuivre ou non après le diagnostic.' },
@@ -181,7 +181,7 @@ function ProductPreview() {
           <div className="mk-window-row">
             <strong className="mk-h4">Les 5 axes passés en revue</strong>
             <span className="mk-chip blue">
-              <Sparkles /> 7 secteurs
+              <Sparkles /> 9 secteurs
             </span>
           </div>
           <ul className="mk-axis-list">
@@ -430,7 +430,7 @@ function GeneralHome() {
       {/* Chiffres clés */}
       <section className="mk-sec-sm mk-bg-white">
         <div className="mk-wrap">
-          <p className="mk-eyebrow">Diagnostic 360° · 7 secteurs d’activité</p>
+          <p className="mk-eyebrow">Diagnostic 360° · 9 secteurs d’activité</p>
           <div className="mk-stats" style={{ marginTop: 24 }}>
             {STATS.map((s) => (
               <div key={s.label} className="mk-stat">

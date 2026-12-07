@@ -482,7 +482,7 @@ export function InternalGrid({ sector }: { sector: Sector }) {
                     <Td>
                       <Input
                         value={draft.charges[c.id]?.cost ?? ''}
-                        placeholder="0 DH"
+                        placeholder="0"
                         onChange={(e) => setCharge(c.id, 'cost', e.target.value)}
                       />
                     </Td>

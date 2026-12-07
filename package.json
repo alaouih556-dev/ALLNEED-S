@@ -39,7 +39,9 @@
     "i18n:sectors": "node scripts/sync-sector-translations.mjs",
     "test:sector-experience": "node scripts/test-sector-experience.mjs",
     "test:origin": "node scripts/test-origin.mjs",
-    "test:profile": "node scripts/test-profile.mjs"
+    "test:profile": "node scripts/test-profile.mjs",
+    "test:commercial": "node scripts/test-commercial.mjs",
+    "test:site-jobs": "node scripts/test-studio-site-jobs.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.39",

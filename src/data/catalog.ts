@@ -1055,7 +1055,7 @@ export const SECTORS: Record<Sector, SectorContent> = {
       },
     ],
     highlights: [
-      { title: '3 priorités en 2h15', detail: 'Un diagnostic court, un livrable écrit, aucun engagement.' },
+      { title: '3 priorités En 30 min', detail: 'Un diagnostic court, un livrable écrit, aucun engagement.' },
       { title: 'Un périmètre clair dès le départ', detail: 'Ce qui est inclus, ce qui ne l’est pas, écrit noir sur blanc.' },
       { title: 'Un interlocuteur unique', detail: 'Direction, administration, équipe pédagogique : une seule entrée.' },
       { title: 'Des livrables, pas des rapports', detail: 'Des process, des supports, des outils que votre équipe utilise.' },
@@ -1441,7 +1441,7 @@ export const ALL_SECTORS: Sector[] = ['enseignement', 'sante', 'tourisme']
 /** Secteurs affichés dans l’interface (voir src/lib/active-sectors.ts). */
 export const SECTOR_ORDER: Sector[] = ACTIVE_SECTORS
 
-/** Libellés par clé stockée : les 7 secteurs, y compris ceux sans questionnaire. */
+/** Libellés par clé stockée : les 9 secteurs, y compris ceux sans questionnaire. */
 export const SECTOR_LABEL: Record<Sector, string> & Record<string, string> = SECTOR_LABEL_BY_KEY as Record<Sector, string> & Record<string, string>
 
 export const MISSION_LABEL: Record<MissionCode, string> = {

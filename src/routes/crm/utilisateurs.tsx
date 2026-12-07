@@ -23,7 +23,7 @@ function UsersPage() {
   const [resetOf, setResetOf] = useState<CrmUser | null>(null)
   const [confirm, setConfirm] = useState<{ user: CrmUser; action: 'toggle' | 'suspend' | 'delete' } | null>(null)
   const [busy, setBusy] = useState(false)
-  const roles = data?.roles || [{ key: 'admin', label: 'Administrateur' }, { key: 'agent', label: 'Agent' }]
+  const roles = data?.roles || [{ key: 'admin', label: 'Administrateur' }, { key: 'crm', label: 'Agent CRM' }]
   const nameOf = (list: Array<{ id: string; name: string }> | undefined, ids: string[]) => ids.map((id) => list?.find((x) => x.id === id)?.name).filter(Boolean).join(', ')
 
   const filters = [
@@ -113,7 +113,7 @@ function UsersPage() {
 function UserModal({ user, roles, onClose, onSaved, onSuspend }: { user: CrmUser | null; roles: Array<{ key: string; label: string }>; onClose: () => void; onSaved: () => Promise<void>; onSuspend: (u: CrmUser) => void }) {
   const { lookups, me } = useCrm()
   const notify = useNotify()
-  const [form, setForm] = useState({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '', role: user?.role || 'agent', status: user?.status || 'active', mode: 'invite' as 'invite' | 'password', password: '', databaseIds: user?.databaseIds || [], campaignIds: user?.campaignIds || [], zoneIds: user?.zoneIds || [], customPerms: Boolean(user?.permissions), permissions: user?.permissions || user?.effectivePermissions || Object.keys(PERMISSION_LABELS) })
+  const [form, setForm] = useState({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '', role: user?.role === 'agent' ? 'crm' : user?.role || 'crm', status: user?.status || 'active', mode: 'invite' as 'invite' | 'password', password: '', databaseIds: user?.databaseIds || [], campaignIds: user?.campaignIds || [], zoneIds: user?.zoneIds || [], customPerms: Boolean(user?.permissions), permissions: user?.permissions || user?.effectivePermissions || Object.keys(PERMISSION_LABELS) })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [serverError, setServerError] = useState('')

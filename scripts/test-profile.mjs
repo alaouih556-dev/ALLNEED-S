@@ -94,15 +94,15 @@ try {
   const stored = JSON.parse(readFileSync(join(dir, 'db.json'), 'utf8')).users.find((u) => u.id === 'c1')
   check('mot de passe jamais stocké en clair', stored.passwordHash.startsWith('scrypt$') && !JSON.stringify(stored).includes(fresh))
 
-  /* Seul le compte connecté est modifié ; le compte commercial partagé est verrouillé */
+  /* Seul le compte connecté est modifié ; le commercial gère son propre profil */
   const am = await login('am@x.test')
   r = await call('/api/me/profile', { method: 'PATCH', cookie: am, body: { name: 'AM', id: 'c1', role: 'admin' } })
   const after = JSON.parse(readFileSync(join(dir, 'db.json'), 'utf8')).users
   check('champs interdits ignorés', r.status === 200 && after.find((u) => u.id === 'am').role === 'concierge' && after.find((u) => u.id === 'c1').name === 'Nouveau Nom')
   const sl = await login('sl@x.test')
-  check('compte commercial : profil verrouillé', (await call('/api/me/profile', { method: 'PATCH', cookie: sl, body: { name: 'x' } })).status === 403)
-  check('compte commercial : mot de passe verrouillé', (await call('/api/me/password', { method: 'POST', cookie: sl, body: { currentPassword: password, newPassword: 'un-autre-mot-de-passe' } })).status === 403)
-  check('compte commercial : photo verrouillée', (await call('/api/me/avatar', { method: 'PUT', cookie: sl, body: { image: png } })).status === 403)
+  check('compte commercial : modifie son profil', (await call('/api/me/profile', { method: 'PATCH', cookie: sl, body: { name: 'Commercial X' } })).status === 200)
+  check('compte commercial : mauvais mot de passe actuel refusé', (await call('/api/me/password', { method: 'POST', cookie: sl, body: { currentPassword: 'faux-mot-de-passe-123', newPassword: 'un-autre-mot-de-passe' } })).status !== 200)
+  check('compte commercial : ajoute sa photo', (await call('/api/me/avatar', { method: 'PUT', cookie: sl, body: { image: png } })).status === 200)
 
   console.log(`OK mon profil : ${checks} vérifications (nom/téléphone, photo, mot de passe, isolation).`)
 } finally {

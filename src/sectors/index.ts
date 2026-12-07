@@ -5,9 +5,11 @@
  * Ajouter un secteur : le déclarer dans `lib/sectors.ts` et `backend/sectors.mjs`, puis créer son fichier ici et l'ajouter à EXPERIENCES.
  */
 import { SECTORS_CONFIG, getSector, type Bilingual, type SectorConfig, type SectorSlug } from '../lib/sectors.ts'
+import { ANIMALERIE } from './animalerie.ts'
 import { BTP } from './btp.ts'
 import { COMMERCE } from './commerce.ts'
 import { ENSEIGNEMENT } from './enseignement.ts'
+import { IMMOBILIER } from './immobilier.ts'
 import { INDUSTRIE } from './industrie.ts'
 import { SANTE } from './sante.ts'
 import { SERVICES } from './services.ts'
@@ -23,7 +25,9 @@ export const EXPERIENCES: Record<SectorSlug, SectorExperience> = {
   'tourisme-hotellerie-restauration': TOURISME,
   'industrie-production': INDUSTRIE,
   'btp-immobilier': BTP,
+  immobilier: IMMOBILIER,
   'services-artisanat': SERVICES,
+  'animalerie-veterinaire': ANIMALERIE,
 }
 
 /** Secteur + contenu, à partir d'un slug ou d'une clé stockée. */

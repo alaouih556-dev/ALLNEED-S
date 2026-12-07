@@ -9,7 +9,7 @@ import { onSectorChange, readSelectedSector } from '@/lib/sector-filter'
 import { SECTORS_CONFIG, getSector, type SectorSlug } from '@/lib/sectors'
 
 const PAGE_TITLE = 'L’univers ALLNEEDS — Entreprises et partenaires'
-const PAGE_DESCRIPTION = 'Découvrez les entreprises et partenaires avec lesquels ALLNEEDS a travaillé, dans ses 7 secteurs d’activité.'
+const PAGE_DESCRIPTION = 'Découvrez les entreprises et partenaires avec lesquels ALLNEEDS a travaillé, dans ses 9 secteurs d’activité.'
 const PLACEHOLDER_LOGO = '/univers/placeholder-logo.svg'
 const ALL = 'tous'
 

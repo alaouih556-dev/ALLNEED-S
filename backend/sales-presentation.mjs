@@ -110,7 +110,7 @@ export const SALES_PRESENTATION = Object.freeze({
       eyebrow: 'Ce que la structure y gagne',
       title: 'Plus de clarté, moins de dispersion.',
       stats: [
-        { value: '0 DH', label: 'Diagnostic offert', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
+        { value: '0', label: 'Diagnostic offert', detail: 'Le diagnostic complet est offert lors d’un rendez-vous dédié.' },
         { value: '30 min', label: 'Un rendez-vous', detail: 'Le temps d’analyser les enjeux d’organisation de la structure.' },
         { value: '3', label: 'Priorités', detail: 'Trois priorités et des pistes d’action adaptées.' },
         { value: '0', label: 'Engagement', detail: 'La structure décide librement de poursuivre ou non.' },

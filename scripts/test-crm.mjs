@@ -74,7 +74,7 @@ try {
 
   /* --- Comptes --- */
   x = await req('/api/crm/users', { method: 'POST', cookie: admin, body: { name: 'Agent Un', email: 'agent1@test.ma', role: 'agent', password: agentPw, databaseIds: [dbA.id], campaignIds: [campaign.id], zoneIds: [zone.id] } })
-  assert(x.status === 201 && x.data.user.role === 'agent' && !('passwordHash' in x.data.user) && !JSON.stringify(x.data).includes('scrypt'), 'agent créé (sans empreinte dans la réponse)'); const agent1 = x.data.user
+  assert(x.status === 201 && x.data.user.role === 'crm' && !('passwordHash' in x.data.user) && !JSON.stringify(x.data).includes('scrypt'), 'agent créé (sans empreinte dans la réponse)'); const agent1 = x.data.user
   x = await req('/api/crm/users', { method: 'POST', cookie: admin, body: { name: 'Agent Deux', email: 'agent2@test.ma', role: 'agent', password: agent2Pw, databaseIds: [dbB.id] } })
   const agent2 = x.data.user
   assert((await req('/api/crm/users', { method: 'POST', cookie: admin, body: { name: 'X', email: 'AGENT1@test.ma', role: 'agent', password: agentPw } })).status === 409, 'e-mail en double refusé')
@@ -205,19 +205,19 @@ try {
   assert((await req('/api/crm/campaigns', { cookie: a2 })).data.total === 0, 'agent 2 : aucune campagne assignée')
 
   /* --- Réglages, permissions, journal --- */
-  x = await req('/api/crm/settings', { method: 'PATCH', cookie: admin, body: { section: 'permissions', values: { agent: ['dashboard.view', 'contacts.view', 'calls.create', 'notifications.view'] } } })
+  x = await req('/api/crm/settings', { method: 'PATCH', cookie: admin, body: { section: 'permissions', values: { crm: ['dashboard.view', 'contacts.view', 'calls.create', 'notifications.view'] } } })
   assert(x.status === 200, 'réglages : permissions des agents modifiées')
   assert((await req('/api/crm/appointments', { method: 'POST', cookie: a1, body: { contactId: salma.id, date: today, start: '16:00' } })).status === 403, 'agent : permission retirée appliquée côté serveur')
-  await req('/api/crm/settings', { method: 'PATCH', cookie: admin, body: { section: 'permissions', values: { agent: ['dashboard.view', 'contacts.view', 'contacts.edit', 'calls.create', 'appointments.view', 'appointments.create', 'appointments.edit', 'map.view', 'campaigns.view', 'reports.view', 'notifications.view'] } } })
+  await req('/api/crm/settings', { method: 'PATCH', cookie: admin, body: { section: 'permissions', values: { crm: ['dashboard.view', 'contacts.view', 'contacts.edit', 'calls.create', 'appointments.view', 'appointments.create', 'appointments.edit', 'map.view', 'campaigns.view', 'reports.view', 'notifications.view'] } } })
   assert((await req('/api/crm/settings', { method: 'PATCH', cookie: a1, body: { section: 'general', values: { crmName: 'Pirate' } } })).status === 403, 'agent : réglages refusés')
   x = await req('/api/crm/activity?pageSize=200', { cookie: admin })
   const actions = new Set(x.data.rows.map((a) => a.action))
   for (const a of ['user.created', 'database.created', 'database.imported', 'contact.created', 'contact.assigned', 'call.recorded', 'appointment.created', 'appointment.updated', 'campaign.created', 'zone.created', 'settings.changed']) assert(actions.has(a), `journal : ${a}`)
 
-  /* --- Rôle « CRM » : droits d'agent + présentation commerciale --- */
+  /* --- Agent CRM (rôle « crm ») : droits d'agent, sans présentation commerciale --- */
   const crmPw = `Crm-${randomBytes(8).toString('hex')}`
   x = await req('/api/crm/users', { method: 'POST', cookie: admin, body: { name: 'Compte CRM', email: 'crm@test.ma', role: 'crm', password: crmPw, databaseIds: [dbA.id] } })
-  assert(x.status === 201 && x.data.user.role === 'crm' && x.data.user.roleLabel === 'CRM', 'rôle CRM : compte créé')
+  assert(x.status === 201 && x.data.user.role === 'crm' && x.data.user.roleLabel === 'Agent CRM', 'rôle CRM : compte créé avec le libellé Agent CRM')
   const crmUser = (await login('crm@test.ma', crmPw)).cookie
   x = await req('/api/crm/me', { cookie: crmUser })
   assert(x.status === 200 && !x.data.isAdmin && x.data.permissions.includes('contacts.view') && !x.data.permissions.includes('users.manage'), 'rôle CRM : droits d’agent dans le CRM')
@@ -226,54 +226,17 @@ try {
   for (const path of ['/api/crm/users', '/api/crm/settings', '/api/admin/orgs', '/api/needs', '/api/admin/sales-access']) assert((await req(path, { cookie: crmUser })).status === 403, `rôle CRM : ${path} refusé`)
   assert((await req('/api/crm/agents', { cookie: admin })).data.rows.some((a) => a.email === 'crm@test.ma'), 'rôle CRM : suivi dans la performance des agents')
 
-  /* --- Rôle « CRM » : création de base et import limités à son périmètre --- */
+  /* --- Agent CRM (rôle « crm ») : uniquement ses permissions CRM, sans création de base ni import --- */
   const crmMe = (await req('/api/crm/me', { cookie: crmUser })).data.user
-  x = await req('/api/crm/databases', { method: 'POST', cookie: crmUser, body: { name: 'Base CRM Excel', source: 'Excel', status: 'active', campaignId: campaign.id, agentIds: [agent1.id] } })
-  assert(x.status === 201 && x.data.status === 'draft' && !x.data.campaignId && x.data.agentIds.length === 1 && x.data.agentIds[0] === crmMe.id, 'rôle CRM : crée une base qui lui revient, sans campagne ni autre agent')
-  const crmBase = x.data
-  x = await req(`/api/crm/databases/${crmBase.id}`, { cookie: a1 })
-  assert(x.status === 200 && !x.data.canImport && !x.data.canDelete, 'base partagée : visible des autres agents, sans import ni suppression')
-  assert((await req(`/api/crm/databases/${crmBase.id}`, { method: 'PATCH', cookie: crmUser, body: { name: 'Renommée' } })).status === 403, 'rôle CRM : modification de base refusée')
-  assert((await req(`/api/crm/databases/${dbA.id}?hard=1`, { method: 'DELETE', cookie: crmUser })).status === 403, 'rôle CRM : suppression d’une base créée par un autre refusée')
-  assert((await req(`/api/crm/databases/${crmBase.id}`, { method: 'DELETE', cookie: crmUser })).status === 403, 'rôle CRM : archivage refusé')
-  x = await req('/api/crm/imports', { method: 'POST', cookie: crmUser, body: { databaseId: dbB.id, total: 1 } })
-  assert(x.status === 201, 'rôle CRM : import possible dans une base partagée')
-  await req(`/api/crm/imports/${x.data.id}/fail`, { method: 'POST', cookie: crmUser, body: { error: 'test' } })
+  assert(!(await req('/api/crm/me', { cookie: crmUser })).data.permissions.some((p) => p === 'databases.create' || p === 'imports.run'), 'Agent CRM : aucun droit de création de base ou d’import')
+  assert((await req('/api/crm/databases', { method: 'POST', cookie: crmUser, body: { name: 'Base refusée' } })).status === 403, 'Agent CRM : création de base refusée')
+  assert((await req('/api/crm/imports', { method: 'POST', cookie: crmUser, body: { databaseId: dbB.id, total: 1 } })).status === 403, 'Agent CRM : import refusé')
   assert((await req('/api/crm/lookups', { cookie: a1 })).data.databases.some((d) => d.id === dbB.id), 'agent : toutes les bases actives proposées')
   assert((await req('/api/crm/contacts', { method: 'POST', cookie: a1, body: { databaseId: dbB.id, fullName: 'Sans droit', phone: '0699887733' } })).status === 403, 'agent sans permission : ajout de contact refusé')
   await req(`/api/crm/users/${agent1.id}`, { method: 'PATCH', cookie: admin, body: { permissions: ['contacts.view', 'contacts.create'] } })
   x = await req('/api/crm/contacts', { method: 'POST', cookie: a1, body: { databaseId: dbB.id, fullName: 'Ajout agent', phone: '0699887744' } })
   await req(`/api/crm/users/${agent1.id}`, { method: 'PATCH', cookie: admin, body: { permissions: null } })
-  assert(x.status === 201 && x.data.databaseId === dbB.id, 'agent : ajoute un contact dans une base partagée')
-  assert((await req(`/api/crm/contacts/${x.data.id}?hard=1`, { method: 'DELETE', cookie: admin })).status === 200, 'admin : retire le contact de test')
-  assert((await req('/api/crm/imports/check', { method: 'POST', cookie: crmUser, body: { databaseId: dbB.id, rows: [{ fullName: 'X', phone: '0699887766' }] } })).status === 200, 'rôle CRM : vérification possible sur une base partagée')
-  x = await req('/api/crm/imports/check', { method: 'POST', cookie: crmUser, body: { databaseId: crmBase.id, rows: [{ fullName: 'Écrasé', phone: '0522111111' }] } })
-  assert(x.status === 200 && x.data.results[0].duplicateOf && x.data.results[0].duplicateOf.name === 'Contact Casa', 'rôle CRM : doublon de la base partagée signalé')
-  x = await req('/api/crm/imports', { method: 'POST', cookie: crmUser, body: { databaseId: crmBase.id, fileName: 'contacts.xlsx', total: 2, duplicateStrategy: 'update' } })
-  assert(x.status === 201, 'rôle CRM : import lancé dans sa base'); const crmJob = x.data
-  x = await req(`/api/crm/imports/${crmJob.id}/rows`, { method: 'POST', cookie: crmUser, body: { rows: [{ fullName: 'Écrasé', phone: '0522111111' }, { fullName: 'Nouveau CRM', phone: '0699887766' }], offset: 0 } })
-  assert(x.status === 200 && x.data.inserted === 1 && x.data.updated === 0 && x.data.skipped === 1, 'rôle CRM : doublon hors périmètre ignoré, nouveau contact ajouté')
-  assert((await req(`/api/crm/imports/${crmJob.id}/complete`, { method: 'POST', cookie: crmUser })).data.status === 'completed', 'rôle CRM : import terminé')
-  x = await req('/api/crm/contacts?pageSize=100', { cookie: admin })
-  assert(x.data.rows.some((c) => c.fullName === 'Contact Casa') && !x.data.rows.some((c) => c.fullName === 'Écrasé'), 'rôle CRM : contact d’une autre base intact')
-  assert((await req(`/api/crm/databases/${crmBase.id}`, { cookie: crmUser })).data.status === 'active', 'rôle CRM : base active après import')
-  x = await req('/api/crm/imports', { method: 'POST', cookie: crmUser, body: { databaseId: crmBase.id, total: 1, duplicateStrategy: 'create' } })
-  assert(x.status === 201 && x.data.duplicateStrategy === 'skip', 'rôle CRM : création forcée de doublons refusée')
-  await req(`/api/crm/imports/${x.data.id}/fail`, { method: 'POST', cookie: crmUser, body: { error: 'test' } })
   assert(!(await req('/api/crm/me', { cookie: a1 })).data.permissions.includes('imports.run'), 'agent : toujours sans droit d’import')
-
-  x = await req('/api/crm/databases', { method: 'POST', cookie: crmUser, body: { name: 'Base CRM à supprimer' } })
-  const crmTemp = x.data
-  assert(x.data.canDelete === true, 'rôle CRM : peut supprimer sa propre base')
-  x = await req('/api/crm/contacts', { method: 'POST', cookie: crmUser, body: { databaseId: crmTemp.id, fullName: 'Contact temporaire', phone: '0699887755' } })
-  const tempContact = x.data
-  await req(`/api/crm/contacts/${tempContact.id}`, { method: 'PATCH', cookie: admin, body: { agentId: agent1.id } })
-  assert((await req(`/api/crm/databases/${crmTemp.id}?hard=1`, { method: 'DELETE', cookie: a1 })).status === 403, 'agent : suppression d’une base non assignée refusée')
-  assert((await req(`/api/crm/databases/${crmTemp.id}?hard=1`, { method: 'DELETE', cookie: crmUser })).status === 409, 'rôle CRM : suppression refusée si un autre agent suit un contact')
-  await req(`/api/crm/contacts/${tempContact.id}`, { method: 'PATCH', cookie: admin, body: { agentId: crmMe.id } })
-  x = await req(`/api/crm/databases/${crmTemp.id}?hard=1`, { method: 'DELETE', cookie: crmUser })
-  assert(x.status === 200 && x.data.deleted, 'rôle CRM : supprime sa base')
-  assert((await req(`/api/crm/databases/${crmTemp.id}`, { cookie: admin })).status === 404 && (await req(`/api/crm/contacts/${tempContact.id}`, { cookie: admin })).status === 404, 'rôle CRM : base et contacts supprimés')
 
   x = await req(`/api/crm/contacts/${casa.id}`, { method: 'PATCH', cookie: admin, body: { agentId: crmMe.id } })
   assert(x.status === 200 && x.data.agentId === crmMe.id, 'admin : assigne un contact à un membre du CRM')

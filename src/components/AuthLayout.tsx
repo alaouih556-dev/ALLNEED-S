@@ -51,10 +51,10 @@ export function AuthLayout({
         <aside className="mk-auth-aside" aria-label="Le premier échange ALLNEEDS">
           <div className="mk-auth-aside-inner">
             <span className="mk-pill" style={{ justifySelf: 'start' }}>
-              {sector ? <>ALLNEEDS · <span style={{ textTransform: 'uppercase' }}>{sector.label.fr}</span></> : 'Une plateforme · 7 secteurs'}
+              {sector ? <>ALLNEEDS · <span style={{ textTransform: 'uppercase' }}>{sector.label.fr}</span></> : 'Une plateforme · 9 secteurs'}
             </span>
             <h2>
-              En 2h15, passons du trop-plein à <span className="mk-hl">un cap clair.</span>
+              En 30 min, passons du trop-plein à <span className="mk-hl">un cap clair.</span>
             </h2>
             <p className="mk-lead" style={{ color: '#b9c8de' }}>
               Votre premier échange sert à comprendre votre quotidien, faire émerger trois priorités et vous laisser

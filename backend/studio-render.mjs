@@ -110,7 +110,8 @@ export function renderSite({ content, profile, design, images = {} }) {
   const cardStyle = { soft: `background:${surface};box-shadow:0 14px 40px -24px rgba(15,23,42,.35)`, outline: `background:transparent;border:1.5px solid ${line}`, solid: `background:${d.primary};color:${onPrimary}` }[d.cards]
   const heroCss = {
     split: '.hero-in{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}.hero-img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r)}',
-    centered: `.hero{position:relative;text-align:center;color:#fff;background:${d.secondary}}.hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.38}.hero-in{position:relative;max-width:820px}.hero p.sub{margin-inline:auto}.hero .btns{justify-content:center}`,
+    // Texte blanc sur photo : un voile sombre garantit la lisibilité, quelle que soit la photo ou la palette.
+    centered: `.hero{position:relative;text-align:center;color:#fff;background:${d.secondary}}.hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.hero::after{content:'';position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(8,12,22,.62),rgba(8,12,22,.74))}.hero-in{position:relative;z-index:2;max-width:820px}.hero h1,.hero p.sub{text-shadow:0 1px 18px rgba(0,0,0,.35)}.hero p.sub{margin-inline:auto;opacity:.94}.hero .kicker{color:#fff;opacity:.85}.hero .btns{justify-content:center}`,
     stacked: '.hero-in{display:flex;flex-direction:column;gap:36px}.hero-img{width:100%;max-height:520px;object-fit:cover;border-radius:var(--r)}.hero h1{max-width:16ch}',
     editorial: `.hero{border-bottom:1px solid ${line}}.hero-in{display:grid;grid-template-columns:1.4fr .6fr;gap:40px;align-items:end}.hero h1{font-size:clamp(2.6rem,6vw,5.2rem)}.hero-img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:var(--r)}`,
   }[d.layout]

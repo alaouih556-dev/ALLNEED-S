@@ -739,7 +739,10 @@
 .sw-mobile { margin: 8px 0 4px; }
 .sw-mobile .sw-trigger { max-width: none; width: 100%; justify-content: flex-start; }
 .sw-mobile .sw-chevron { margin-left: auto; }
+@media (max-width: 1520px) { .mk-header-actions .sw-label { max-width: 170px; } }
 @media (max-width: 1180px) { .mk-header-actions .sw-label { max-width: 120px; } }
+/* Libellés de secteur longs : le menu de navigation et « Se connecter » ne passent jamais sur deux lignes. */
+.mk-nav a, .mk-header-actions .mk-signin { white-space: nowrap; }
 
 /* Accueil personnalisé */
 .sh-root { animation: sx-fade .35s ease; }

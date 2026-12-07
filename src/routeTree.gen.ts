@@ -13,6 +13,7 @@ import { Route as PublicRouteImport } from './routes/_public'
 import { Route as AccountManagerRouteImport } from './routes/account-manager'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as CommercialRouteImport } from './routes/commercial'
 import { Route as ConnexionRouteImport } from './routes/connexion'
 import { Route as CreerMotDePasseRouteImport } from './routes/creer-mot-de-passe'
 import { Route as CrmRouteImport } from './routes/crm'
@@ -77,6 +78,11 @@ import { Route as AppPerformanceRouteImport } from './routes/app/performance'
 import { Route as AppPrestatairesRouteImport } from './routes/app/prestataires'
 import { Route as AppProjetsRouteImport } from './routes/app/projets'
 import { Route as AppRendezVousRouteImport } from './routes/app/rendez-vous'
+import { Route as CommercialIndexRouteImport } from './routes/commercial/index'
+import { Route as CommercialClientsRouteImport } from './routes/commercial/clients'
+import { Route as CommercialDisponibilitesRouteImport } from './routes/commercial/disponibilites'
+import { Route as CommercialPerformanceRouteImport } from './routes/commercial/performance'
+import { Route as CommercialPresentationSaasRouteImport } from './routes/commercial/presentation-saas'
 import { Route as CrmIndexRouteImport } from './routes/crm/index'
 import { Route as CrmAppelsRouteImport } from './routes/crm/appels'
 import { Route as CrmCarteRouteImport } from './routes/crm/carte'
@@ -127,6 +133,8 @@ import { Route as AppBesoinsIdRouteImport } from './routes/app/besoins/$id'
 import { Route as AppMissionsIndexRouteImport } from './routes/app/missions/index'
 import { Route as AppMissionsIdRouteImport } from './routes/app/missions/$id'
 import { Route as AppTourismeBranchRouteImport } from './routes/app/tourisme/$branch'
+import { Route as CommercialRendezVousIndexRouteImport } from './routes/commercial/rendez-vous/index'
+import { Route as CommercialRendezVousIdRouteImport } from './routes/commercial/rendez-vous/$id'
 import { Route as CrmAgentsIndexRouteImport } from './routes/crm/agents/index'
 import { Route as CrmAgentsIdRouteImport } from './routes/crm/agents/$id'
 import { Route as CrmBasesIndexRouteImport } from './routes/crm/bases/index'
@@ -159,6 +167,11 @@ const AdminRoute = AdminRouteImport.update({
 const AppRoute = AppRouteImport.update({
   id: '/app',
   path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommercialRoute = CommercialRouteImport.update({
+  id: '/commercial',
+  path: '/commercial',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConnexionRoute = ConnexionRouteImport.update({
@@ -486,6 +499,33 @@ const AppRendezVousRoute = AppRendezVousRouteImport.update({
   path: '/rendez-vous',
   getParentRoute: () => AppRoute,
 } as any)
+const CommercialIndexRoute = CommercialIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => CommercialRoute,
+} as any)
+const CommercialClientsRoute = CommercialClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
+  getParentRoute: () => CommercialRoute,
+} as any)
+const CommercialDisponibilitesRoute =
+  CommercialDisponibilitesRouteImport.update({
+    id: '/disponibilites',
+    path: '/disponibilites',
+    getParentRoute: () => CommercialRoute,
+  } as any)
+const CommercialPerformanceRoute = CommercialPerformanceRouteImport.update({
+  id: '/performance',
+  path: '/performance',
+  getParentRoute: () => CommercialRoute,
+} as any)
+const CommercialPresentationSaasRoute =
+  CommercialPresentationSaasRouteImport.update({
+    id: '/presentation-saas',
+    path: '/presentation-saas',
+    getParentRoute: () => CommercialRoute,
+  } as any)
 const CrmIndexRoute = CrmIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -741,6 +781,17 @@ const AppTourismeBranchRoute = AppTourismeBranchRouteImport.update({
   path: '/tourisme/$branch',
   getParentRoute: () => AppRoute,
 } as any)
+const CommercialRendezVousIndexRoute =
+  CommercialRendezVousIndexRouteImport.update({
+    id: '/rendez-vous/',
+    path: '/rendez-vous/',
+    getParentRoute: () => CommercialRoute,
+  } as any)
+const CommercialRendezVousIdRoute = CommercialRendezVousIdRouteImport.update({
+  id: '/rendez-vous/$id',
+  path: '/rendez-vous/$id',
+  getParentRoute: () => CommercialRoute,
+} as any)
 const CrmAgentsIndexRoute = CrmAgentsIndexRouteImport.update({
   id: '/agents/',
   path: '/agents/',
@@ -822,6 +873,7 @@ export interface FileRoutesByFullPath {
   '/account-manager': typeof AccountManagerRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
   '/app': typeof AppRouteWithChildren
+  '/commercial': typeof CommercialRouteWithChildren
   '/connexion': typeof ConnexionRoute
   '/creer-mot-de-passe': typeof CreerMotDePasseRoute
   '/crm': typeof CrmRouteWithChildren
@@ -882,6 +934,10 @@ export interface FileRoutesByFullPath {
   '/app/prestataires': typeof AppPrestatairesRoute
   '/app/projets': typeof AppProjetsRoute
   '/app/rendez-vous': typeof AppRendezVousRoute
+  '/commercial/clients': typeof CommercialClientsRoute
+  '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
+  '/commercial/performance': typeof CommercialPerformanceRoute
+  '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
@@ -908,6 +964,7 @@ export interface FileRoutesByFullPath {
   '/account-manager/': typeof AccountManagerIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/app/': typeof AppIndexRoute
+  '/commercial/': typeof CommercialIndexRoute
   '/crm/': typeof CrmIndexRoute
   '/developpeur/': typeof DeveloppeurIndexRoute
   '/expert/': typeof ExpertIndexRoute
@@ -924,6 +981,7 @@ export interface FileRoutesByFullPath {
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
   '/app/tourisme/$branch': typeof AppTourismeBranchRoute
+  '/commercial/rendez-vous/$id': typeof CommercialRendezVousIdRoute
   '/crm/agents/$id': typeof CrmAgentsIdRoute
   '/crm/bases/$id': typeof CrmBasesIdRoute
   '/crm/campagnes/$id': typeof CrmCampagnesIdRoute
@@ -943,6 +1001,7 @@ export interface FileRoutesByFullPath {
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
   '/app/missions/': typeof AppMissionsIndexRoute
+  '/commercial/rendez-vous/': typeof CommercialRendezVousIndexRoute
   '/crm/agents/': typeof CrmAgentsIndexRoute
   '/crm/bases/': typeof CrmBasesIndexRoute
   '/crm/campagnes/': typeof CrmCampagnesIndexRoute
@@ -1005,6 +1064,10 @@ export interface FileRoutesByTo {
   '/app/prestataires': typeof AppPrestatairesRoute
   '/app/projets': typeof AppProjetsRoute
   '/app/rendez-vous': typeof AppRendezVousRoute
+  '/commercial/clients': typeof CommercialClientsRoute
+  '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
+  '/commercial/performance': typeof CommercialPerformanceRoute
+  '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
@@ -1032,6 +1095,7 @@ export interface FileRoutesByTo {
   '/account-manager': typeof AccountManagerIndexRoute
   '/admin': typeof AdminIndexRoute
   '/app': typeof AppIndexRoute
+  '/commercial': typeof CommercialIndexRoute
   '/crm': typeof CrmIndexRoute
   '/developpeur': typeof DeveloppeurIndexRoute
   '/expert': typeof ExpertIndexRoute
@@ -1048,6 +1112,7 @@ export interface FileRoutesByTo {
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
   '/app/tourisme/$branch': typeof AppTourismeBranchRoute
+  '/commercial/rendez-vous/$id': typeof CommercialRendezVousIdRoute
   '/crm/agents/$id': typeof CrmAgentsIdRoute
   '/crm/bases/$id': typeof CrmBasesIdRoute
   '/crm/campagnes/$id': typeof CrmCampagnesIdRoute
@@ -1067,6 +1132,7 @@ export interface FileRoutesByTo {
   '/admin/sites-web': typeof AdminSitesWebIndexRoute
   '/app/besoins': typeof AppBesoinsIndexRoute
   '/app/missions': typeof AppMissionsIndexRoute
+  '/commercial/rendez-vous': typeof CommercialRendezVousIndexRoute
   '/crm/agents': typeof CrmAgentsIndexRoute
   '/crm/bases': typeof CrmBasesIndexRoute
   '/crm/campagnes': typeof CrmCampagnesIndexRoute
@@ -1080,6 +1146,7 @@ export interface FileRoutesById {
   '/account-manager': typeof AccountManagerRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
   '/app': typeof AppRouteWithChildren
+  '/commercial': typeof CommercialRouteWithChildren
   '/connexion': typeof ConnexionRoute
   '/creer-mot-de-passe': typeof CreerMotDePasseRoute
   '/crm': typeof CrmRouteWithChildren
@@ -1140,6 +1207,10 @@ export interface FileRoutesById {
   '/app/prestataires': typeof AppPrestatairesRoute
   '/app/projets': typeof AppProjetsRoute
   '/app/rendez-vous': typeof AppRendezVousRoute
+  '/commercial/clients': typeof CommercialClientsRoute
+  '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
+  '/commercial/performance': typeof CommercialPerformanceRoute
+  '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
@@ -1167,6 +1238,7 @@ export interface FileRoutesById {
   '/account-manager/': typeof AccountManagerIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/app/': typeof AppIndexRoute
+  '/commercial/': typeof CommercialIndexRoute
   '/crm/': typeof CrmIndexRoute
   '/developpeur/': typeof DeveloppeurIndexRoute
   '/expert/': typeof ExpertIndexRoute
@@ -1183,6 +1255,7 @@ export interface FileRoutesById {
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
   '/app/tourisme/$branch': typeof AppTourismeBranchRoute
+  '/commercial/rendez-vous/$id': typeof CommercialRendezVousIdRoute
   '/crm/agents/$id': typeof CrmAgentsIdRoute
   '/crm/bases/$id': typeof CrmBasesIdRoute
   '/crm/campagnes/$id': typeof CrmCampagnesIdRoute
@@ -1202,6 +1275,7 @@ export interface FileRoutesById {
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
   '/app/missions/': typeof AppMissionsIndexRoute
+  '/commercial/rendez-vous/': typeof CommercialRendezVousIndexRoute
   '/crm/agents/': typeof CrmAgentsIndexRoute
   '/crm/bases/': typeof CrmBasesIndexRoute
   '/crm/campagnes/': typeof CrmCampagnesIndexRoute
@@ -1216,6 +1290,7 @@ export interface FileRouteTypes {
     | '/account-manager'
     | '/admin'
     | '/app'
+    | '/commercial'
     | '/connexion'
     | '/creer-mot-de-passe'
     | '/crm'
@@ -1276,6 +1351,10 @@ export interface FileRouteTypes {
     | '/app/prestataires'
     | '/app/projets'
     | '/app/rendez-vous'
+    | '/commercial/clients'
+    | '/commercial/disponibilites'
+    | '/commercial/performance'
+    | '/commercial/presentation-saas'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
@@ -1302,6 +1381,7 @@ export interface FileRouteTypes {
     | '/account-manager/'
     | '/admin/'
     | '/app/'
+    | '/commercial/'
     | '/crm/'
     | '/developpeur/'
     | '/expert/'
@@ -1318,6 +1398,7 @@ export interface FileRouteTypes {
     | '/app/besoins/$id'
     | '/app/missions/$id'
     | '/app/tourisme/$branch'
+    | '/commercial/rendez-vous/$id'
     | '/crm/agents/$id'
     | '/crm/bases/$id'
     | '/crm/campagnes/$id'
@@ -1337,6 +1418,7 @@ export interface FileRouteTypes {
     | '/admin/sites-web/'
     | '/app/besoins/'
     | '/app/missions/'
+    | '/commercial/rendez-vous/'
     | '/crm/agents/'
     | '/crm/bases/'
     | '/crm/campagnes/'
@@ -1399,6 +1481,10 @@ export interface FileRouteTypes {
     | '/app/prestataires'
     | '/app/projets'
     | '/app/rendez-vous'
+    | '/commercial/clients'
+    | '/commercial/disponibilites'
+    | '/commercial/performance'
+    | '/commercial/presentation-saas'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
@@ -1426,6 +1512,7 @@ export interface FileRouteTypes {
     | '/account-manager'
     | '/admin'
     | '/app'
+    | '/commercial'
     | '/crm'
     | '/developpeur'
     | '/expert'
@@ -1442,6 +1529,7 @@ export interface FileRouteTypes {
     | '/app/besoins/$id'
     | '/app/missions/$id'
     | '/app/tourisme/$branch'
+    | '/commercial/rendez-vous/$id'
     | '/crm/agents/$id'
     | '/crm/bases/$id'
     | '/crm/campagnes/$id'
@@ -1461,6 +1549,7 @@ export interface FileRouteTypes {
     | '/admin/sites-web'
     | '/app/besoins'
     | '/app/missions'
+    | '/commercial/rendez-vous'
     | '/crm/agents'
     | '/crm/bases'
     | '/crm/campagnes'
@@ -1473,6 +1562,7 @@ export interface FileRouteTypes {
     | '/account-manager'
     | '/admin'
     | '/app'
+    | '/commercial'
     | '/connexion'
     | '/creer-mot-de-passe'
     | '/crm'
@@ -1533,6 +1623,10 @@ export interface FileRouteTypes {
     | '/app/prestataires'
     | '/app/projets'
     | '/app/rendez-vous'
+    | '/commercial/clients'
+    | '/commercial/disponibilites'
+    | '/commercial/performance'
+    | '/commercial/presentation-saas'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
@@ -1560,6 +1654,7 @@ export interface FileRouteTypes {
     | '/account-manager/'
     | '/admin/'
     | '/app/'
+    | '/commercial/'
     | '/crm/'
     | '/developpeur/'
     | '/expert/'
@@ -1576,6 +1671,7 @@ export interface FileRouteTypes {
     | '/app/besoins/$id'
     | '/app/missions/$id'
     | '/app/tourisme/$branch'
+    | '/commercial/rendez-vous/$id'
     | '/crm/agents/$id'
     | '/crm/bases/$id'
     | '/crm/campagnes/$id'
@@ -1595,6 +1691,7 @@ export interface FileRouteTypes {
     | '/admin/sites-web/'
     | '/app/besoins/'
     | '/app/missions/'
+    | '/commercial/rendez-vous/'
     | '/crm/agents/'
     | '/crm/bases/'
     | '/crm/campagnes/'
@@ -1608,6 +1705,7 @@ export interface RootRouteChildren {
   AccountManagerRoute: typeof AccountManagerRouteWithChildren
   AdminRoute: typeof AdminRouteWithChildren
   AppRoute: typeof AppRouteWithChildren
+  CommercialRoute: typeof CommercialRouteWithChildren
   ConnexionRoute: typeof ConnexionRoute
   CreerMotDePasseRoute: typeof CreerMotDePasseRoute
   CrmRoute: typeof CrmRouteWithChildren
@@ -1651,6 +1749,13 @@ declare module '@tanstack/react-router' {
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/commercial': {
+      id: '/commercial'
+      path: '/commercial'
+      fullPath: '/commercial'
+      preLoaderRoute: typeof CommercialRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/connexion': {
@@ -2101,6 +2206,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRendezVousRouteImport
       parentRoute: typeof AppRoute
     }
+    '/commercial/': {
+      id: '/commercial/'
+      path: '/'
+      fullPath: '/commercial/'
+      preLoaderRoute: typeof CommercialIndexRouteImport
+      parentRoute: typeof CommercialRoute
+    }
+    '/commercial/clients': {
+      id: '/commercial/clients'
+      path: '/clients'
+      fullPath: '/commercial/clients'
+      preLoaderRoute: typeof CommercialClientsRouteImport
+      parentRoute: typeof CommercialRoute
+    }
+    '/commercial/disponibilites': {
+      id: '/commercial/disponibilites'
+      path: '/disponibilites'
+      fullPath: '/commercial/disponibilites'
+      preLoaderRoute: typeof CommercialDisponibilitesRouteImport
+      parentRoute: typeof CommercialRoute
+    }
+    '/commercial/performance': {
+      id: '/commercial/performance'
+      path: '/performance'
+      fullPath: '/commercial/performance'
+      preLoaderRoute: typeof CommercialPerformanceRouteImport
+      parentRoute: typeof CommercialRoute
+    }
+    '/commercial/presentation-saas': {
+      id: '/commercial/presentation-saas'
+      path: '/presentation-saas'
+      fullPath: '/commercial/presentation-saas'
+      preLoaderRoute: typeof CommercialPresentationSaasRouteImport
+      parentRoute: typeof CommercialRoute
+    }
     '/crm/': {
       id: '/crm/'
       path: '/'
@@ -2451,6 +2591,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTourismeBranchRouteImport
       parentRoute: typeof AppRoute
     }
+    '/commercial/rendez-vous/': {
+      id: '/commercial/rendez-vous/'
+      path: '/rendez-vous'
+      fullPath: '/commercial/rendez-vous/'
+      preLoaderRoute: typeof CommercialRendezVousIndexRouteImport
+      parentRoute: typeof CommercialRoute
+    }
+    '/commercial/rendez-vous/$id': {
+      id: '/commercial/rendez-vous/$id'
+      path: '/rendez-vous/$id'
+      fullPath: '/commercial/rendez-vous/$id'
+      preLoaderRoute: typeof CommercialRendezVousIdRouteImport
+      parentRoute: typeof CommercialRoute
+    }
     '/crm/agents/': {
       id: '/crm/agents/'
       path: '/agents'
@@ -2748,6 +2902,30 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface CommercialRouteChildren {
+  CommercialClientsRoute: typeof CommercialClientsRoute
+  CommercialDisponibilitesRoute: typeof CommercialDisponibilitesRoute
+  CommercialPerformanceRoute: typeof CommercialPerformanceRoute
+  CommercialPresentationSaasRoute: typeof CommercialPresentationSaasRoute
+  CommercialIndexRoute: typeof CommercialIndexRoute
+  CommercialRendezVousIdRoute: typeof CommercialRendezVousIdRoute
+  CommercialRendezVousIndexRoute: typeof CommercialRendezVousIndexRoute
+}
+
+const CommercialRouteChildren: CommercialRouteChildren = {
+  CommercialClientsRoute: CommercialClientsRoute,
+  CommercialDisponibilitesRoute: CommercialDisponibilitesRoute,
+  CommercialPerformanceRoute: CommercialPerformanceRoute,
+  CommercialPresentationSaasRoute: CommercialPresentationSaasRoute,
+  CommercialIndexRoute: CommercialIndexRoute,
+  CommercialRendezVousIdRoute: CommercialRendezVousIdRoute,
+  CommercialRendezVousIndexRoute: CommercialRendezVousIndexRoute,
+}
+
+const CommercialRouteWithChildren = CommercialRoute._addFileChildren(
+  CommercialRouteChildren,
+)
+
 interface CrmRouteChildren {
   CrmAppelsRoute: typeof CrmAppelsRoute
   CrmCarteRoute: typeof CrmCarteRoute
@@ -2882,6 +3060,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountManagerRoute: AccountManagerRouteWithChildren,
   AdminRoute: AdminRouteWithChildren,
   AppRoute: AppRouteWithChildren,
+  CommercialRoute: CommercialRouteWithChildren,
   ConnexionRoute: ConnexionRoute,
   CreerMotDePasseRoute: CreerMotDePasseRoute,
   CrmRoute: CrmRouteWithChildren,

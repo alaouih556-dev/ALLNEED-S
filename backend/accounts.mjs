@@ -9,28 +9,25 @@ export const ROLE_LABELS = {
   admin: 'PDG / Administrateur',
   staff: 'Équipe interne',
   concierge: 'Account Manager',
-  agent: 'Agent CRM',
-  crm: 'CRM + Sales Presentation',
-  sales: 'Sales Presentation',
+  crm: 'Agent CRM',
+  sales: 'Commercial',
   dirigeant: 'Dirigeant (client)',
   manager: 'Manager (client)',
   collaborateur: 'Collaborateur (client)',
   prestataire: 'Prestataire',
 }
-const ASSIGNABLE_ROLES = ['admin', 'staff', 'concierge', 'agent', 'crm', 'sales', 'dirigeant', 'manager', 'collaborateur']
-const INTERNAL_ROLES = new Set(['staff', 'concierge', 'agent', 'crm'])
+const ASSIGNABLE_ROLES = ['admin', 'staff', 'concierge', 'crm', 'sales', 'dirigeant', 'manager', 'collaborateur']
+const INTERNAL_ROLES = new Set(['staff', 'concierge', 'crm'])
 const CLIENT_ROLES = new Set(['dirigeant', 'manager', 'collaborateur'])
-const CRM_FIELD_ROLES = new Set(['agent', 'crm'])
+const CRM_FIELD_ROLES = new Set(['crm'])
 /** Équipes compatibles avec chaque rôle : le rôle détermine les outils réellement ouverts. */
 const TEAMS_BY_ROLE = {
   staff: ['dev-ai', 'community', 'design', 'strategies'],
   concierge: ['account-manager'],
-  agent: ['teleprospection'],
   crm: ['teleprospection'],
 }
 const DEFAULT_POSITION = {
   concierge: { level: 'member', departmentId: 'commercial', teamId: 'account-manager', strategyManager: false },
-  agent: { level: 'member', departmentId: 'commercial', teamId: 'teleprospection', strategyManager: false },
   crm: { level: 'member', departmentId: 'commercial', teamId: 'teleprospection', strategyManager: false },
 }
 
@@ -83,6 +80,7 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
         crmFull: user.role === 'admin' || crmManaged,
         salesPresentation: canAccessSalesPresentation(user),
       },
+      salesTarget: user.role === 'sales' ? { monthlyDeals: Number(user.salesTarget?.monthlyDeals) || null } : null,
     }
   }
 
@@ -113,7 +111,7 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
     const body = await readBody(req)
 
     // Validation complète avant toute écriture : une demande refusée ne modifie rien.
-    const role = body.role ?? target.role
+    const role = (body.role === 'agent' ? 'crm' : body.role) ?? target.role
     const roleChanged = role !== target.role
     if (roleChanged && !ASSIGNABLE_ROLES.includes(role)) throw httpError(400, 'rôle invalide')
     const active = typeof body.active === 'boolean' ? body.active : target.active !== false
@@ -142,6 +140,15 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
     if (orgPermissions !== undefined && !INTERNAL_ROLES.has(role)) throw httpError(400, 'permissions réservées à l’équipe interne')
     if (crmPermissions !== undefined && !CRM_FIELD_ROLES.has(role)) throw httpError(400, 'permissions CRM réservées aux comptes CRM')
     if ('salesPresentation' in body) throw httpError(400, 'la présentation commerciale est réservée aux administrateurs')
+    // Objectif mensuel du commercial (nombre de deals gagnés), fixé par le PDG.
+    let salesTarget
+    if ('salesTarget' in body) {
+      if (role !== 'sales') throw httpError(400, 'objectif réservé aux commerciaux')
+      const raw = body.salesTarget?.monthlyDeals
+      if (raw === null || raw === '' || raw === undefined) salesTarget = null
+      else if (!Number.isInteger(Number(raw)) || Number(raw) < 1 || Number(raw) > 1000) throw httpError(400, 'objectif invalide (nombre de deals par mois, 1 à 1000)')
+      else salesTarget = { monthlyDeals: Number(raw), updatedAt: new Date().toISOString(), updatedBy: user.id }
+    }
     let companyModules = null
     if (body.companyModules !== undefined) {
       if (!organizationId || typeof body.companyModules !== 'object' || Array.isArray(body.companyModules)) throw httpError(400, 'modules invalides')
@@ -169,6 +176,8 @@ export function createAccounts({ db, saveDb, json, readBody, audit, organization
     else if (orgPermissions) target.orgPermissions = orgPermissions
     if (crmPermissions === null) delete target.crm.permissions
     else if (crmPermissions) target.crm.permissions = crmPermissions
+    if (salesTarget === null) delete target.salesTarget
+    else if (salesTarget) target.salesTarget = salesTarget
     target.active = active
     if (target.status) target.status = active ? 'active' : 'inactive'
     if (companyModules) {
