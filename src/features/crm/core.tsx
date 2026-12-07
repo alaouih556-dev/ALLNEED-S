@@ -19,7 +19,7 @@ export type CrmUser = { id: string; name: string; email: string; phone: string; 
 export type CrmMe = { user: CrmUser; isAdmin: boolean; permissions: string[]; labels: Labels; appointmentTypes: string[]; campaignTypes: string[]; defaultDurationMin: number; geocoding: string; crmName: string; unread: number }
 export type Lookups = { agents: Array<{ id: string; name: string; role: string; active: boolean }>; databases: Array<{ id: string; name: string; status: string }>; campaigns: Array<{ id: string; name: string; status: string }>; zones: Array<{ id: string; name: string; color: string }>; cities: string[]; regions: string[] }
 export type Page<T> = { rows: T[]; page: number; pageSize: number; total: number; pages: number }
-export type Contact = { id: string; databaseId: string; databaseName: string; campaignId: string | null; campaignName: string; agentId: string | null; agentName: string; firstName: string; lastName: string; fullName: string; phone: string; phone2: string; email: string; address: string; city: string; region: string; postalCode: string; country: string; mainSector: string; businessCategory: string; lat: number | null; lng: number | null; status: string; callStatus: string | null; appointmentStatus?: string | null; notes: string; tags: string[]; custom?: Record<string, string>; createdAt: string; updatedAt: string; lastContactAt: string | null; nextCallbackAt: string | null; archived?: boolean; locationSource?: string | null; geocodeError?: string | null; noteLog?: Array<{ id: string; at: string; byName: string; text: string }> }
+export type Contact = { id: string; databaseId: string; databaseName: string; campaignId: string | null; campaignName: string; agentId: string | null; agentName: string; firstName: string; lastName: string; fullName: string; phone: string; phone2: string; email: string; address: string; city: string; region: string; postalCode: string; country: string; mainSector: string; businessCategory: string; leadOpportunity?: string; mapsUrl?: string; locationPrecision?: string | null; lat: number | null; lng: number | null; status: string; callStatus: string | null; appointmentStatus?: string | null; notes: string; tags: string[]; custom?: Record<string, string>; createdAt: string; updatedAt: string; lastContactAt: string | null; nextCallbackAt: string | null; archived?: boolean; locationSource?: string | null; geocodeError?: string | null; noteLog?: Array<{ id: string; at: string; byName: string; text: string }> }
 export type Call = { id: string; contactId: string; contactName: string; agentId: string; agentName: string; phone: string; at: string; durationSec: number | null; status: string; result: string; notes: string; callbackAt: string | null; campaignId: string | null; campaignName: string; databaseId: string; databaseName: string; appointmentId: string | null }
 export type Appointment = { id: string; title: string; contactId: string; contactName: string; phone: string; agentId: string | null; agentName: string; commercialId?: string | null; commercialName?: string; fieldReport?: string; salesStage?: string; salesStageLabel?: string; meetingMode?: 'physical' | 'online'; requirements?: string; meetingSummary?: string; discoveredNeeds?: string; followUpAt?: string | null; lostReason?: string; meetingStartedAt?: string | null; convertedRegistrationId?: string | null; actualEnd?: string | null; proposal?: { saas: boolean; needsPlan: string | null; needsPlanName: string | null; offerCode: string | null; monthlyTotal: number; offerPrice: number; note: string } | null; rescheduleRequest?: { at: string; reason: string; proposedDate: string | null; proposedStart: string | null; status: 'open' | 'handled' } | null; date: string; start: string; end: string; address: string; city: string; region: string; lat: number | null; lng: number | null; type: string; status: string; notes: string; campaignId: string | null; campaignName: string; databaseId: string; databaseName: string; createdAt: string; history?: Array<{ at: string; byName: string; action: string }> }
 
@@ -458,6 +458,23 @@ export function ExportButtons({ name, getData, disabled }: { name: string; getDa
       <Button size="sm" variant="outline" disabled={disabled || busy !== ''} onClick={() => void run('csv')}><Download size={14} />{busy === 'csv' ? 'Export…' : 'CSV'}</Button>
       <Button size="sm" variant="outline" disabled={disabled || busy !== ''} onClick={() => void run('xlsx')}><FileSpreadsheet size={14} />{busy === 'xlsx' ? 'Export…' : 'Excel'}</Button>
     </>
+  )
+}
+
+/** Besoins d'un contact (colonne Lead_Opportunity) : « A (to verify); B » → [{ label: 'A', toVerify: true }, { label: 'B' }]. */
+export function splitNeeds(raw?: string | null) {
+  return String(raw || '').split(/[;\n|]+/).map((x) => x.trim()).filter(Boolean).map((x) => {
+    const toVerify = /\((to verify|à vérifier|a verifier)\)/i.test(x)
+    return { label: x.replace(/\s*\((to verify|à vérifier|a verifier)\)\s*/gi, ' ').trim(), toVerify }
+  })
+}
+export function NeedChips({ value, compact = false }: { value?: string | null; compact?: boolean }) {
+  const needs = splitNeeds(value)
+  if (!needs.length) return compact ? <span className="text-ink-400">—</span> : null
+  return (
+    <ul className={`crm-needs${compact ? ' is-compact' : ''}`}>
+      {needs.map((n) => <li key={n.label} className={n.toVerify ? 'is-verify' : ''} title={n.toVerify ? 'Besoin à confirmer avec le contact' : undefined}>{n.label}{n.toVerify ? <small>à vérifier</small> : null}</li>)}
+    </ul>
   )
 }
 

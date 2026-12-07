@@ -5,7 +5,8 @@ import { PageHeader } from '@/components/layouts'
 import { Badge, Button, Input, Select } from '@/components/ui'
 import { EmptyBox, Panel, Segmented } from '@/components/admin-kit'
 import { CrmMap, esc, type MapPoint } from '@/features/crm/CrmMap'
-import { MODE_LABEL, STAGE_HEX, STAGE_LABEL, STAGE_ORDER, STAGE_TONE, longDate, mapsHref, telHref, useField, whatsappHref, type FieldAppointment, type SalesStage } from '@/features/commercial/core'
+import { extraRequirements, MODE_LABEL, STAGE_HEX, STAGE_LABEL, STAGE_ORDER, STAGE_TONE, longDate, mapsHref, telHref, useField, whatsappHref, type FieldAppointment, type SalesStage } from '@/features/commercial/core'
+import { NeedChips } from '@/features/crm/core'
 
 export const Route = createFileRoute('/commercial/rendez-vous/')({ component: MyAppointments })
 
@@ -87,7 +88,8 @@ function ListView({ rows, labels }: { rows: FieldAppointment[]; labels: Record<s
                   <div><dt>Agent CRM</dt><dd>{a.agentName || '—'}</dd></div>
                   <div><dt>Commercial</dt><dd>{a.commercialName || '—'}</dd></div>
                 </dl>
-                {a.requirements ? <p className="cm-note"><b>Besoins du prospect :</b> {a.requirements}</p> : null}
+                {a.leadOpportunity ? <div className="crm-needs-block"><h3>Besoins</h3><NeedChips value={a.leadOpportunity} /></div> : null}
+                {extraRequirements(a) ? <p className="cm-note"><b>Besoins du prospect :</b> {extraRequirements(a)}</p> : null}
                 {a.notes ? <p className="cm-note"><b>Notes de l’agent :</b> {a.notes}</p> : null}
                 {a.status === 'confirmed' || a.status === 'pending' ? null : <p className="text-xs text-ink-500">Statut du rendez-vous : {labels[a.status] || a.status}</p>}
               </div>

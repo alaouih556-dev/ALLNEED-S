@@ -12,7 +12,7 @@ export type FieldAppointment = {
   date: string; start: string; end: string; createdAt: string; agentName: string; commercialName: string
   company: string; contactPerson: string; sector: string; contactPhone: string; contactPhone2: string; contactEmail: string
   address: string; city: string; region: string; lat: number | null; lng: number | null
-  notes: string; requirements: string; meetingSummary: string; discoveredNeeds: string; privateNotes: string
+  notes: string; requirements: string; leadOpportunity?: string; meetingSummary: string; discoveredNeeds: string; privateNotes: string
   followUpAt: string | null; lostReason: string; meetingStartedAt: string | null
   rescheduleRequest: { at: string; reason: string; proposedDate: string | null; proposedStart: string | null; status: 'open' | 'handled' } | null
   convertedRegistrationId: string | null
@@ -124,4 +124,12 @@ export function mapsHref(a: Pick<FieldAppointment, 'lat' | 'lng' | 'address' | '
   if (a.lat !== null && a.lng !== null) return `https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`
   const place = [a.address, a.city, a.region].filter(Boolean).join(', ')
   return place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}` : null
+}
+
+/** Texte « Besoins du prospect » saisi par l'agent, s'il ajoute quelque chose aux besoins du contact (sinon doublon). */
+export function extraRequirements(a: { requirements: string; leadOpportunity?: string }) {
+  const req = (a.requirements || '').trim()
+  if (!req || !a.leadOpportunity) return req
+  const joined = a.leadOpportunity.split(/[;\n|]+/).map((x) => x.trim()).filter(Boolean).join(' · ')
+  return req === joined ? '' : req
 }

@@ -14,7 +14,7 @@ export function ContactModal({ contact, defaultDatabaseId, onClose, onSaved }: {
   const isAdmin = Boolean(me?.isAdmin)
   const [form, setForm] = useState({
     firstName: contact?.firstName || '', lastName: contact?.lastName || '', fullName: contact?.fullName || '', phone: contact?.phone || '', phone2: contact?.phone2 || '', email: contact?.email || '',
-    address: contact?.address || '', city: contact?.city || '', region: contact?.region || '', postalCode: contact?.postalCode || '', country: contact?.country || '', mainSector: contact?.mainSector || '', businessCategory: contact?.businessCategory || '',
+    address: contact?.address || '', city: contact?.city || '', region: contact?.region || '', postalCode: contact?.postalCode || '', country: contact?.country || '', mainSector: contact?.mainSector || '', businessCategory: contact?.businessCategory || '', leadOpportunity: contact?.leadOpportunity || '', mapsUrl: contact?.mapsUrl || '',
     lat: contact?.lat?.toString() || '', lng: contact?.lng?.toString() || '', status: contact?.status || 'new', notes: contact?.notes || '', tags: (contact?.tags || []).join(', '),
     databaseId: contact?.databaseId || defaultDatabaseId || lookups?.databases.find((d) => d.status !== 'archived')?.id || '', agentId: contact?.agentId || '', campaignId: contact?.campaignId || '', nextCallbackAt: toLocalInput(contact?.nextCallbackAt),
   })
@@ -73,6 +73,8 @@ export function ContactModal({ contact, defaultDatabaseId, onClose, onSaved }: {
           <Field label="E-mail" error={errors.email}><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} maxLength={200} /></Field>
           <Field label="Main_Sector"><Input value={form.mainSector} onChange={(e) => set('mainSector', e.target.value)} maxLength={120} /></Field>
           <Field label="Business_Category"><Input value={form.businessCategory} onChange={(e) => set('businessCategory', e.target.value)} maxLength={120} /></Field>
+          <Field label="Besoins (Lead_Opportunity)" className="sm:col-span-2" hint="Séparez les besoins par « ; ». Ajoutez « (to verify) » pour un besoin à confirmer."><Input value={form.leadOpportunity} onChange={(e) => set('leadOpportunity', e.target.value)} maxLength={1000} placeholder="Website Creation (to verify); Social Media Setup" /></Field>
+          <Field label="Lien Google Maps" className="sm:col-span-2" hint="Un lien avec coordonnées place le contact sur la carte s’il n’a pas encore de position."><Input type="url" value={form.mapsUrl} onChange={(e) => set('mapsUrl', e.target.value)} maxLength={2000} placeholder="https://maps.app.goo.gl/…" /></Field>
           <Field label="Adresse" className="sm:col-span-2"><Input value={form.address} onChange={(e) => set('address', e.target.value)} maxLength={240} /></Field>
           <Field label="Code postal"><Input value={form.postalCode} onChange={(e) => set('postalCode', e.target.value)} maxLength={20} /></Field>
           <Field label="Ville"><Input value={form.city} onChange={(e) => set('city', e.target.value)} maxLength={100} list="crm-cities" /></Field>
@@ -179,7 +181,7 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
   const endFrom = (start: string) => { const [h, m] = start.split(':').map(Number); const t = Math.min(23 * 60 + 59, h * 60 + m + duration); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
   const [picked, setPicked] = useState<Contact | null>(contact || null)
   const start0 = appointment?.start || defaultStart || '10:00'
-  const [form, setForm] = useState({ title: appointment?.title || '', date: appointment?.date || defaultDate || addDays(localDay(), 1), start: start0, end: appointment?.end || endFrom(start0), type: appointment?.type || me?.appointmentTypes[0] || '', status: appointment?.status || 'pending', agentId: appointment?.agentId || contact?.agentId || '', commercialId: appointment?.commercialId || '', address: appointment?.address ?? contact?.address ?? '', city: appointment?.city ?? contact?.city ?? '', region: appointment?.region ?? contact?.region ?? '', notes: appointment?.notes || '', meetingMode: appointment?.meetingMode || 'physical', requirements: appointment?.requirements || '' })
+  const [form, setForm] = useState({ title: appointment?.title || '', date: appointment?.date || defaultDate || addDays(localDay(), 1), start: start0, end: appointment?.end || endFrom(start0), type: appointment?.type || me?.appointmentTypes[0] || '', status: appointment?.status || 'pending', agentId: appointment?.agentId || contact?.agentId || '', commercialId: appointment?.commercialId || '', address: appointment?.address ?? contact?.address ?? '', city: appointment?.city ?? contact?.city ?? '', region: appointment?.region ?? contact?.region ?? '', notes: appointment?.notes || '', meetingMode: appointment?.meetingMode || 'physical', requirements: appointment?.requirements || (contact?.leadOpportunity ? contact.leadOpportunity.split(/[;\n|]+/).map((x) => x.trim()).filter(Boolean).join(' · ') : '') })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }))

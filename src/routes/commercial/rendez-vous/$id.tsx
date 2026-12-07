@@ -6,7 +6,8 @@ import { Alert, Badge, Button, Field, Input, Modal, Select, Textarea } from '@/c
 import { LoadingRows, Panel } from '@/components/admin-kit'
 import { GateMessage } from '@/features/auth/WorkspaceGate'
 import { SECTORS_CONFIG } from '@/lib/sectors'
-import { MODE_LABEL, STAGE_LABEL, STAGE_ORDER, STAGE_TONE, errorText, fieldSend, longDate, mapsHref, meetingHappened, money, proposalText, shortDate, telHref, useField, whatsappHref, type FieldAppointment, type Proposal, type SalesStage } from '@/features/commercial/core'
+import { extraRequirements, MODE_LABEL, STAGE_LABEL, STAGE_ORDER, STAGE_TONE, errorText, fieldSend, longDate, mapsHref, meetingHappened, money, proposalText, shortDate, telHref, useField, whatsappHref, type FieldAppointment, type Proposal, type SalesStage } from '@/features/commercial/core'
+import { NeedChips } from '@/features/crm/core'
 import { SAAS_MONTHLY_PRICE } from '@/lib/saas-subscription'
 import { NEEDS_PLAN_CODES, NEEDS_PLAN_NAMES, NEEDS_PLAN_PRICES } from '@/lib/besoins'
 import { OFFER_CODES, OFFER_PRICES } from '@/lib/accompagnement'
@@ -54,13 +55,14 @@ function AppointmentDetails() {
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Prospect">
+          {a.leadOpportunity ? <div className="px-5 pt-4"><div className="crm-needs-block"><h3>Besoins</h3><NeedChips value={a.leadOpportunity} /></div></div> : null}
           <Facts rows={[['Entreprise', a.company], ['Personne de contact', a.contactPerson], ['Téléphone', a.contactPhone + (a.contactPhone2 ? ` · ${a.contactPhone2}` : '')], ['E-mail', a.contactEmail ? <a className="underline" href={`mailto:${a.contactEmail}`}>{a.contactEmail}</a> : ''], ['Secteur', a.sector], ['Adresse', [a.address, a.city, a.region].filter(Boolean).join(', ')]]} />
         </Panel>
         <Panel title="Rendez-vous">
           <Facts rows={[['Date et heure', `${longDate(a.date)} · ${a.start} – ${a.end}`], ['Type de rencontre', `${MODE_LABEL[a.meetingMode]}${a.type ? ` · ${a.type}` : ''}`], ['Statut', `${STAGE_LABEL[a.salesStage]} · ${me!.labels[a.status] || a.status}`], ['Commercial', a.commercialName]]} />
         </Panel>
         <Panel title="Informations du CRM" className="xl:col-span-2">
-          <Facts rows={[['Rendez-vous pris par', a.agentName], ['Créé le', shortDate(a.createdAt)], ['Besoins du prospect', a.requirements], ['Notes de l’agent', a.notes], ['Notes sur le contact', a.contactNotes || '']]} />
+          <Facts rows={[['Rendez-vous pris par', a.agentName], ['Créé le', shortDate(a.createdAt)], ['Besoins du prospect', extraRequirements(a)], ['Notes de l’agent', a.notes], ['Notes sur le contact', a.contactNotes || '']]} />
           {a.contactHistory?.length ? (
             <details className="border-t border-ink-100 px-5 py-3">
               <summary className="cursor-pointer text-sm font-semibold text-ink-800">Historique des échanges ({a.contactHistory.length})</summary>

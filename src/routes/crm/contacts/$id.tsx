@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowLeft, CalendarClock, CalendarPlus, Crosshair, History, Locate, MapPin, MessageSquarePlus, Pencil, PhoneCall, StickyNote, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarClock, CalendarPlus, Crosshair, ExternalLink, History, Locate, Lock, MapPin, MessageSquarePlus, Pencil, PhoneCall, StickyNote, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Input, Select, Tabs, Textarea } from '@/components/ui'
 import { EmptyBox, LoadingRows, Panel, Rows } from '@/components/admin-kit'
-import { ConfirmDialog, Info, RequirePermission, STATUS_HEX, StatusPill, crmSend, errorText, fmtDate, fmtDateTime, fmtDuration, fromLocalInput, statusOptions, toLocalInput, useCrm, useCrmQuery, useNotify, type Appointment, type Call, type Contact } from '@/features/crm/core'
+import { ConfirmDialog, Info, NeedChips, RequirePermission, STATUS_HEX, StatusPill, crmSend, errorText, fmtDate, fmtDateTime, fmtDuration, fromLocalInput, statusOptions, toLocalInput, useCrm, useCrmQuery, useNotify, type Appointment, type Call, type Contact } from '@/features/crm/core'
 import { AppointmentModal, CallModal, ContactModal, crmMemberLabel } from '@/features/crm/forms'
 import { CrmMap } from '@/features/crm/CrmMap'
 
@@ -26,6 +26,9 @@ function ContactDetail() {
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmArchive, setConfirmArchive] = useState(false)
+  const [mapsUrl, setMapsUrl] = useState<string | null>(null)
+  const [mapsError, setMapsError] = useState('')
+  const [locating, setLocating] = useState(false)
 
   if (loading && !data) return <LoadingRows count={6} />
   if (error || !data) return <EmptyBox icon={<MapPin size={20} />} title="Contact introuvable" text={error || 'Ce contact n’existe pas ou ne fait pas partie de votre périmètre.'} action={<Link to={'/crm/contacts' as any}><Button size="sm" variant="outline">Retour aux contacts</Button></Link>} />
@@ -54,6 +57,23 @@ function ContactDetail() {
       await reload()
     } catch (e) { notify('Géocodage impossible', 'warning', errorText(e)) } finally { setBusy(false) }
   }
+  async function locateFromMaps() {
+    const url = (mapsUrl ?? c.mapsUrl ?? '').trim()
+    if (!url) { setMapsError('Collez le lien Google Maps du contact.'); return }
+    setBusy(true); setLocating(true); setMapsError('')
+    try {
+      const r = await crmSend<Contact>(`/contacts/${id}/location`, 'POST', { mapsUrl: url })
+      setMapsUrl(null); setPicking(false)
+      notify(r.locationPrecision === 'approximate' ? 'Position approximative enregistrée' : 'Position Google Maps enregistrée', r.locationPrecision === 'approximate' ? 'warning' : undefined, r.locationPrecision === 'approximate' ? 'Position trouvée à partir de l’adresse : vérifiez-la sur la carte, ou collez le lien « Partager » de Google Maps pour la position exacte.' : undefined)
+      await reload()
+    } catch (e) { setMapsError(errorText(e)) } finally { setBusy(false); setLocating(false) }
+  }
+  // Un contact suivi par un autre agent reste consultable, mais seul cet agent (ou l'administration) le travaille.
+  const lockedBy = !isAdmin && c.agentId && c.agentId !== me?.user.id ? c.agentName || 'un autre agent' : ''
+  const canEdit = can('contacts.edit') && !lockedBy
+  const canCall = can('calls.create') && !lockedBy
+  const canBook = can('appointments.create') && !lockedBy
+  const sourceText = c.locationSource === 'google_maps' ? (c.locationPrecision === 'map' ? 'centre de la carte Google Maps' : 'Google Maps') : c.locationSource === 'manual' ? 'placé à la main' : c.locationSource === 'geocoded' ? 'approximatif (adresse)' : ''
   const located = c.lat !== null && c.lng !== null
   const nextAppt = data.appointments.filter((a) => !['cancelled', 'completed', 'no_show'].includes(a.status)).sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))[0]
 
@@ -66,19 +86,22 @@ function ContactDetail() {
         actions={
           <>
             <Link to={'/crm/contacts' as any}><Button size="sm" variant="outline"><ArrowLeft size={14} />Contacts</Button></Link>
-            {can('calls.create') ? <Button size="sm" onClick={() => setCalling('new')}><PhoneCall size={14} />Enregistrer un appel</Button> : null}
-            {can('appointments.create') ? <Button size="sm" variant="outline" onClick={() => setBooking({})}><CalendarPlus size={14} />Rendez-vous</Button> : null}
+            {canCall ? <Button size="sm" onClick={() => setCalling('new')}><PhoneCall size={14} />Enregistrer un appel</Button> : null}
+            {canBook ? <Button size="sm" variant="outline" onClick={() => setBooking({})}><CalendarPlus size={14} />Rendez-vous</Button> : null}
           </>
         }
       />
       {c.archived ? <Alert tone="warning" className="mb-4">Ce contact est archivé.</Alert> : null}
+      {lockedBy ? <Alert tone="info" className="mb-4" title={`Contact suivi par ${lockedBy}`}><span className="inline-flex items-center gap-1.5"><Lock size={13} />Vous pouvez consulter la fiche et son historique. Seul {lockedBy} ou l’administration peut appeler, noter, modifier ou prendre rendez-vous.</span></Alert>
+        : !isAdmin && !c.agentId && can('contacts.edit') ? <Alert tone="info" className="mb-4">Contact libre : votre première action (appel, note, modification, rendez-vous ou position) vous l’attribue.</Alert> : null}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="space-y-5">
-          <Panel title="Situation" action={can('contacts.edit') ? <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil size={13} />Modifier</Button> : undefined}>
+          <Panel title="Situation" action={canEdit ? <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil size={13} />Modifier</Button> : undefined}>
             <div className="space-y-4 p-5">
+              {c.leadOpportunity ? <div className="crm-needs-block"><h3>Besoins</h3><NeedChips value={c.leadOpportunity} /></div> : null}
               <div className="flex flex-wrap items-center gap-2"><StatusPill kind="contact" value={c.status} /><StatusPill kind="call" value={c.callStatus} />{c.appointmentStatus ? <StatusPill kind="appointment" value={c.appointmentStatus} /> : null}{(c.tags || []).map((t) => <Badge key={t}>{t}</Badge>)}</div>
-              {can('contacts.edit') ? (
+              {canEdit ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs font-semibold text-ink-600">Statut du contact
                     <Select className="mt-1" value={c.status} disabled={busy} onChange={(e) => void patch({ status: e.target.value }, 'Statut mis à jour')}>{statusOptions(me?.labels, 'contact').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
@@ -118,14 +141,24 @@ function ContactDetail() {
               {picking ? <Alert tone="info">Cliquez sur la carte à l’emplacement exact du contact.</Alert> : null}
               {located || picking ? <CrmMap height={260} cluster={false} fitKey={`${c.lat},${c.lng}`} points={located ? [{ id: c.id, lat: c.lat!, lng: c.lng!, color: STATUS_HEX[c.status] || '#6366f1', kind: 'contact', popup: c.fullName }] : []} onMapClick={picking ? (lat, lng) => void setLocation(lat, lng) : undefined} /> : <EmptyBox icon={<MapPin size={20} />} title="Pas de coordonnées" text="Le contact n’apparaît pas sur la carte tant que sa position n’est pas connue. Aucune position n’est inventée." />}
               {c.geocodeError ? <p className="text-xs text-amber-700">Dernier géocodage : {c.geocodeError}</p> : null}
-              {can('contacts.edit') ? (
+              {canEdit ? (
+                <div className="crm-maps-form">
+                  <label className="text-xs font-semibold text-ink-600">Lien Google Maps
+                    <Input className="mt-1" type="url" inputMode="url" placeholder="https://maps.app.goo.gl/… ou https://www.google.com/maps/…" value={mapsUrl ?? c.mapsUrl ?? ''} onChange={(e) => { setMapsUrl(e.target.value); setMapsError('') }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void locateFromMaps() } }} maxLength={2000} />
+                  </label>
+                  <Button size="sm" disabled={busy || !(mapsUrl ?? c.mapsUrl ?? '').trim()} onClick={() => void locateFromMaps()}><MapPin size={14} />{locating ? 'Recherche…' : 'Localiser'}</Button>
+                </div>
+              ) : null}
+              {mapsError ? <p className="text-xs text-red-600" role="alert">{mapsError}</p> : null}
+              {c.mapsUrl ? <div><a className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700" href={c.mapsUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} />Ouvrir dans Google Maps</a></div> : null}
+              {canEdit ? (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => setPicking((p) => !p)}><Crosshair size={14} />{picking ? 'Annuler' : located ? 'Déplacer sur la carte' : 'Placer sur la carte'}</Button>
                   {isAdmin && me?.geocoding === 'nominatim' && !located ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void geocode()}><Locate size={14} />Localiser l’adresse</Button> : null}
                   {located ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void setLocation(null, null)}>Retirer la position</Button> : null}
-                  {located ? <span className="self-center text-xs text-ink-400">{c.lat}, {c.lng}{c.locationSource ? ` · ${c.locationSource === 'manual' ? 'placé à la main' : 'géocodé'}` : ''}</span> : null}
+                  {located ? <span className="self-center text-xs text-ink-400">{c.lat}, {c.lng}{sourceText ? ` · ${sourceText}` : ''}</span> : null}
                 </div>
-              ) : null}
+              ) : located ? <p className="text-xs text-ink-400">{c.lat}, {c.lng}{sourceText ? ` · ${sourceText}` : ''}</p> : null}
             </div>
           </Panel>
         </div>
@@ -158,7 +191,7 @@ function ContactDetail() {
                   </li>
                 ))}
               </Rows>
-            ) : <EmptyBox icon={<PhoneCall size={20} />} title="Aucun appel" action={can('calls.create') ? <Button size="sm" onClick={() => setCalling('new')}><PhoneCall size={14} />Enregistrer un appel</Button> : undefined} />
+            ) : <EmptyBox icon={<PhoneCall size={20} />} title="Aucun appel" action={canCall ? <Button size="sm" onClick={() => setCalling('new')}><PhoneCall size={14} />Enregistrer un appel</Button> : undefined} />
           ) : null}
           {tab === 'appointments' ? (
             data.appointments.length ? (
@@ -173,11 +206,11 @@ function ContactDetail() {
                   </li>
                 ))}
               </Rows>
-            ) : <EmptyBox icon={<CalendarClock size={20} />} title="Aucun rendez-vous" action={can('appointments.create') ? <Button size="sm" onClick={() => setBooking({})}><CalendarPlus size={14} />Prendre un rendez-vous</Button> : undefined} />
+            ) : <EmptyBox icon={<CalendarClock size={20} />} title="Aucun rendez-vous" action={canBook ? <Button size="sm" onClick={() => setBooking({})}><CalendarPlus size={14} />Prendre un rendez-vous</Button> : undefined} />
           ) : null}
           {tab === 'notes' ? (
             <div className="space-y-4 p-5">
-              {can('contacts.edit') ? (
+              {canEdit ? (
                 <div className="space-y-2">
                   <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ajouter une note sur ce contact…" maxLength={4000} />
                   <div className="flex justify-end"><Button size="sm" disabled={busy || !note.trim()} onClick={() => void addNote()}><MessageSquarePlus size={14} />Ajouter la note</Button></div>

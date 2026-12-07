@@ -270,6 +270,19 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   function needContactWork(u, c) {
     // Tout compte CRM peut travailler sur un contact partagé ; chaque route vérifie sa permission.
     if (!c || !contactVisible(u, c)) throw httpError(404, 'contact introuvable')
+    // Un contact suivi par un agent reste lisible par tous, mais seul cet agent (ou l'administration) le travaille.
+    if (!isCrmAdmin(u) && c.agentId && c.agentId !== u.id) {
+      const owner = userById(c.agentId)
+      if (owner && owner.active !== false && isCrmUser(owner)) throw httpError(403, `ce contact est suivi par ${owner.name || 'un autre agent'}`)
+    }
+  }
+  /** Premier agent qui agit sur un contact libre : le contact lui est attribué. À appeler une fois l'action validée. */
+  function claimContact(u, c) {
+    if (!c || !isFieldRole(u) || c.agentId === u.id) return false
+    if (c.agentId) { const owner = userById(c.agentId); if (owner && owner.active !== false && isCrmUser(owner)) return false }
+    c.agentId = u.id
+    log(u, 'contact.assigned', 'contact', c.id, { agentId: u.id, auto: true })
+    return true
   }
   const campaignVisible = (u, c, sc = scopeOf(u)) => sc.all || (sc.camps.has(c.id) && c.status !== 'archived')
   const zoneVisible = (u, z, sc = scopeOf(u)) => sc.all || sc.zones.has(z.id)
@@ -338,7 +351,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     for (let i = db.crmActivity.length - 1; i >= 0; i--) if (db.crmActivity[i].userId === userId) return db.crmActivity[i].at
     return null
   }
-  const CLASSIFICATION_KEYS = { mainSector: 'mainsector', businessCategory: 'businesscategory' }
+  const CLASSIFICATION_KEYS = { mainSector: 'mainsector', businessCategory: 'businesscategory', leadOpportunity: 'leadopportunity', mapsUrl: 'googlemapsurl' }
   const classificationKey = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '')
   /** Valeur du champ, ou celle d'une colonne Main_Sector / Business_Category importée avant l'ajout du champ. */
   function classificationValue(c, field) {
@@ -348,7 +361,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   function contactOut(c) {
     const d = dbById(c.databaseId), campId = campaignOfContact(c), camp = campId ? campById(campId) : null, agent = c.agentId ? userById(c.agentId) : null
     const custom = c.custom ? Object.fromEntries(Object.entries(c.custom).filter(([k]) => !Object.values(CLASSIFICATION_KEYS).includes(classificationKey(k)))) : c.custom
-    return { ...c, custom, mainSector: classificationValue(c, 'mainSector'), businessCategory: classificationValue(c, 'businessCategory'), databaseName: d?.name || '', campaignId: campId, campaignName: camp?.name || '', agentName: agent?.name || '' }
+    return { ...c, custom, mainSector: classificationValue(c, 'mainSector'), businessCategory: classificationValue(c, 'businessCategory'), leadOpportunity: classificationValue(c, 'leadOpportunity'), mapsUrl: classificationValue(c, 'mapsUrl'), databaseName: d?.name || '', campaignId: campId, campaignName: camp?.name || '', agentName: agent?.name || '' }
   }
   function callOut(call) {
     const c = contactById(call.contactId), agent = userById(call.agentId)
@@ -496,7 +509,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       date: a.date, start: a.start, end: a.end, createdAt: a.createdAt, agentName: a.agentId ? userById(a.agentId)?.name || '' : '', commercialName: userById(a.commercialId)?.name || '',
       company: p.company, contactPerson: p.person, sector: p.sector, contactPhone: a.phone || c?.phone || '', contactPhone2: c?.phone2 || '', contactEmail: c?.email || '',
       address: a.address || '', city: a.city || '', region: a.region || '', ...appointmentCoords(a),
-      notes: a.notes || '', requirements: a.requirements || '',
+      notes: a.notes || '', requirements: a.requirements || '', leadOpportunity: c ? classificationValue(c, 'leadOpportunity') : '',
       meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', discoveredNeeds: a.discoveredNeeds || '', privateNotes: a.privateNotes || '',
       followUpAt: a.followUpAt || null, lostReason: a.lostReason || '', meetingStartedAt: a.meetingStartedAt || null, rescheduleRequest: a.rescheduleRequest || null,
       convertedRegistrationId: a.convertedRegistrationId || null,
@@ -907,9 +920,12 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   }
 
   /* ---------- Contacts : création / mise à jour ---------- */
-  const CONTACT_TEXT_FIELDS = { firstName: 80, lastName: 80, address: 240, city: 100, region: 100, postalCode: 20, country: 80, notes: 4000, mainSector: 120, businessCategory: 120 }
-  const IMPORT_FIELD_LABELS = { firstName: 'prénom', lastName: 'nom', fullName: 'nom complet', address: 'adresse', city: 'ville', region: 'région', postalCode: 'code postal', country: 'pays', notes: 'notes', mainSector: 'Main_Sector', businessCategory: 'Business_Category' }
+  const CONTACT_TEXT_FIELDS = { firstName: 80, lastName: 80, address: 240, city: 100, region: 100, postalCode: 20, country: 80, notes: 4000, mainSector: 120, businessCategory: 120, leadOpportunity: 1000, mapsUrl: 2000 }
+  const IMPORT_FIELD_LABELS = { firstName: 'prénom', lastName: 'nom', fullName: 'nom complet', address: 'adresse', city: 'ville', region: 'région', postalCode: 'code postal', country: 'pays', notes: 'notes', mainSector: 'Main_Sector', businessCategory: 'Business_Category', leadOpportunity: 'Lead_Opportunity', mapsUrl: 'Google_Maps_URL' }
   function applyContactFields(c, body, { partial, allowNoContact = false }) {
+    // Les colonnes importées (Lead_Opportunity, Google_Maps_URL…) deviennent des champs avant toute réécriture des champs personnalisés.
+    for (const k of Object.keys(CLASSIFICATION_KEYS)) if (c[k] === undefined && c.custom) { const v = classificationValue(c, k); if (v) c[k] = v }
+    if (partial) for (const k of Object.keys(CLASSIFICATION_KEYS)) if (!(k in body) && c[k] !== undefined) body = { ...body, [k]: c[k] }
     for (const [k, max] of Object.entries(CONTACT_TEXT_FIELDS)) if (!partial || k in body) c[k] = text(body[k], max, k)
     if (!partial || 'phone' in body) c.phone = normalizePhone(body.phone)
     if (!partial || 'phone2' in body) c.phone2 = normalizePhone(body.phone2)
@@ -924,11 +940,16 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       if (typeof body.custom !== 'object' || Array.isArray(body.custom) || body.custom === null) throw httpError(400, 'champs personnalisés invalides')
       const entries = Object.entries(body.custom).slice(0, 30).map(([k, v]) => [String(k).slice(0, 60), String(v ?? '').slice(0, 500)])
       c.custom = Object.fromEntries(entries)
+      // Colonnes connues (Main_Sector, Lead_Opportunity, Google_Maps_URL…) : rangées dans leur champ.
+      for (const [field, key] of Object.entries(CLASSIFICATION_KEYS)) for (const k of Object.keys(c.custom)) if (classificationKey(k) === key) { if (!c[field]) c[field] = text(c.custom[k], CONTACT_TEXT_FIELDS[field], field); delete c.custom[k] }
     }
     const full = text(body.fullName, 160, 'nom complet')
     c.fullName = [c.firstName, c.lastName].filter(Boolean).join(' ') || full || c.fullName || ''
     if (!c.fullName) throw httpError(400, 'nom du contact requis')
     if (!allowNoContact && !c.phone && !c.email) throw httpError(400, 'un téléphone ou un e-mail est requis')
+    if (c.mapsUrl && !mapsUrlOf(c.mapsUrl)) throw httpError(400, 'lien Google Maps invalide')
+    // Lien Google Maps avec coordonnées : position exacte reprise si le contact n'en a pas.
+    if (c.mapsUrl && c.lat === null) { const p = parseMapsUrl(c.mapsUrl); if (p) { c.lat = p.lat; c.lng = p.lng; c.locationSource = 'google_maps'; c.locationPrecision = p.precision } }
   }
   /** Prépare une ligne d'import : textes trop longs raccourcis, e-mail invalide retiré et conservé à part. */
   function prepareImportRow(raw) {
@@ -952,6 +973,12 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         r.email = ''
         warnings.push('e-mail invalide retiré')
       }
+    }
+    if (r.mapsUrl && !mapsUrlOf(r.mapsUrl)) {
+      const custom = r.custom && typeof r.custom === 'object' && !Array.isArray(r.custom) ? r.custom : {}
+      r.custom = { 'Lien à vérifier': String(r.mapsUrl).slice(0, 500), ...custom }
+      r.mapsUrl = ''
+      warnings.push('lien Google Maps invalide retiré')
     }
     if (!String(r.phone ?? '').trim() && !String(r.email ?? '').trim()) warnings.push('sans téléphone ni e-mail')
     return { row: r, warnings }
@@ -980,7 +1007,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       c.agentId = agentId || null; c.updatedAt = nowIso(); n++
     }
     if (agentId && n) notify([agentId], 'contacts.assigned', 'Nouveaux contacts assignés', `${n} contact(s) vous ont été assignés.`, { count: n })
-    log(u, 'contact.assigned', 'contact', null, { count: n, agentId: agentId || null })
+    log(u, 'contact.assigned', 'contact', contactIds.length === 1 ? contactIds[0] : null, { count: n, agentId: agentId || null })
     return n
   }
 
@@ -1009,6 +1036,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     if (call.callbackAt) { c.nextCallbackAt = call.callbackAt; c.status = 'callback_requested' }
     else if (c.nextCallbackAt && Date.parse(c.nextCallbackAt) <= Date.now() + 3600000) c.nextCallbackAt = null
     c.updatedAt = nowIso()
+    claimContact(u, c)
     log(u, 'call.recorded', 'call', call.id, { contactId: c.id, status })
     return call
   }
@@ -1189,6 +1217,116 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     const rows = await r.json()
     if (!Array.isArray(rows) || !rows.length) return { ok: false, reason: 'adresse introuvable' }
     return { ok: true, lat: Math.round(Number(rows[0].lat) * 1e6) / 1e6, lng: Math.round(Number(rows[0].lon) * 1e6) / 1e6 }
+  }
+
+  const plain = (x) => lower(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  async function nominatimSearch(query, city = '') {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=3&q=${encodeURIComponent(query)}`, { headers: { 'user-agent': 'ALLNEEDS-CRM/1.0 (self-hosted)', 'accept-language': 'fr' }, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) throw new Error(`service indisponible (${r.status})`)
+    const rows = await r.json()
+    if (!Array.isArray(rows) || !rows.length) return { ok: false }
+    // Avec une ville connue, seul un résultat situé dans cette ville est retenu (« Marché Central » existe dans plusieurs villes).
+    const row = city ? rows.find((x) => plain(x.display_name).includes(plain(city))) : rows[0]
+    const p = row && coordPair(row.lat, row.lon)
+    return p ? { ok: true, ...p } : { ok: false }
+  }
+  /** Recherche tolérante aux fautes (Photon, données OpenStreetMap) : acceptée seulement dans la ville du contact. */
+  async function photonSearch(query, city) {
+    const r = await fetch(`https://photon.komoot.io/api/?limit=3&lang=fr&q=${encodeURIComponent(query)}`, { headers: { 'user-agent': 'ALLNEEDS-CRM/1.0 (self-hosted)' }, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) throw new Error(`service indisponible (${r.status})`)
+    const data = await r.json()
+    const norm = (x) => lower(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    const want = norm(city)
+    for (const f of data?.features || []) {
+      const pr = f.properties || {}
+      if (!['house', 'street'].includes(pr.type)) continue
+      if (want && ![pr.city, pr.county, pr.district, pr.state].some((v) => v && norm(v).includes(want))) continue
+      const [lng, lat] = f.geometry?.coordinates || []
+      const p = coordPair(lat, lng)
+      if (p) return { ok: true, ...p }
+    }
+    return { ok: false }
+  }
+  /* ---------- Liens Google Maps ---------- */
+  const MAPS_HOST_RE = /(^|\.)google\.[a-z.]{2,6}$|^maps\.app\.goo\.gl$|^goo\.gl$|^g\.co$/i
+  const SHORT_MAPS_HOST_RE = /^(maps\.app\.goo\.gl|goo\.gl|g\.co)$/i
+  const coordPair = (lat, lng) => {
+    const a = Number(lat), b = Number(lng)
+    if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return null
+    return { lat: Math.round(a * 1e6) / 1e6, lng: Math.round(b * 1e6) / 1e6 }
+  }
+  function mapsUrlOf(raw) {
+    const s = String(raw ?? '').trim()
+    if (!s) return null
+    let u
+    try { u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`) } catch { return null }
+    if (!/^https?:$/.test(u.protocol) || !MAPS_HOST_RE.test(u.hostname)) return null
+    return u
+  }
+  /**
+   * Position contenue dans un lien Google Maps, sans appel réseau. Ordre de préférence :
+   * le lieu épinglé (!3d…!4d…), puis des coordonnées écrites dans q / query / ll / destination, puis le centre de la carte (@lat,lng).
+   */
+  function parseMapsUrl(raw) {
+    const u = typeof raw === 'string' ? mapsUrlOf(raw) : raw
+    if (!u) return null
+    let full = u.href
+    try { full = decodeURIComponent(u.href) } catch { /* lien mal encodé : lu tel quel */ }
+    const pin = [...full.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)].pop()
+    if (pin) { const p = coordPair(pin[1], pin[2]); if (p) return { ...p, precision: 'place' } }
+    for (const k of ['q', 'query', 'll', 'sll', 'destination', 'daddr', 'center']) {
+      const v = u.searchParams.get(k)
+      const mm = v && v.replace(/^loc:/i, '').match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/)
+      if (mm) { const p = coordPair(mm[1], mm[2]); if (p) return { ...p, precision: 'place' } }
+    }
+    const at = full.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/)
+    if (at) { const p = coordPair(at[1], at[2]); if (p) return { ...p, precision: 'map' } }
+    return null
+  }
+  /** Suit un lien court (maps.app.goo.gl…) jusqu'au lien complet, uniquement vers des domaines Google. */
+  async function expandMapsUrl(u) {
+    let cur = u
+    for (let hop = 0; hop < 4 && SHORT_MAPS_HOST_RE.test(cur.hostname); hop++) {
+      const r = await fetch(cur.href, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; ALLNEEDS-CRM/1.0)' }, signal: AbortSignal.timeout(6000) })
+      const loc = r.headers.get('location')
+      if (!loc) break
+      const next = mapsUrlOf(new URL(loc, cur.href).href)
+      if (!next) break
+      cur = next
+    }
+    return cur
+  }
+  /** Position d'un contact à partir de son lien Google Maps : exacte si le lien la contient, jamais inventée. */
+  async function locateFromMapsUrl(raw, c, opts = {}) {
+    const u = mapsUrlOf(raw)
+    if (!u) return { ok: false, reason: 'ce n’est pas un lien Google Maps' }
+    let found = parseMapsUrl(u)
+    let href = u.href
+    if (!found && SHORT_MAPS_HOST_RE.test(u.hostname)) {
+      try { const full = await expandMapsUrl(u); href = full.href; found = parseMapsUrl(full) } catch { return { ok: false, reason: 'lien court injoignable : réessayez ou collez le lien complet' } }
+    }
+    if (found) return { ok: true, lat: found.lat, lng: found.lng, source: 'google_maps', precision: found.precision, url: href }
+    // Lien de recherche (api=1&query=…&query_place_id=…) : il ne contient pas de coordonnées.
+    // Sur clic « Localiser », on cherche l'adresse du contact puis le nom du lieu sur OpenStreetMap : position approximative, signalée comme telle.
+    if (opts.explicit || settings().integrations.geocoding === 'nominatim') {
+      const country = c?.country || settings().general.defaultCountry || ''
+      const city = c?.city || ''
+      const fullAddress = Object.entries(c?.custom || {}).find(([k]) => ['fulladdress', 'adressecomplete'].includes(classificationKey(k)))?.[1] || ''
+      const cleanAddress = (a) => String(a || '').split(',').map((x) => x.trim()).filter((x) => x && !/(é|e)tage|floor|appart|apt\b|bureau|^n[°º.]?\s*\d+$|^\d+(er|e|ème|eme)\b/i.test(x)).join(', ')
+      const name = String(u.searchParams.get('query') || '').trim()
+      const shortName = name.split(/\s[–—-]\s|,/)[0].trim()
+      const addresses = [...new Set([fullAddress && cleanAddress(fullAddress), c?.address && [cleanAddress(c.address), city].filter(Boolean).join(', ')].filter((q) => q && q.length > 3))]
+      const names = [...new Set([name && [name, !lower(name).includes(lower(city)) && city, country].filter(Boolean).join(', '), shortName && shortName !== name && [shortName, city, country].filter(Boolean).join(', ')].filter(Boolean))]
+      // Ordre : nom du lieu dans la ville du contact, adresse exacte, puis adresse tolérante (dans la ville). Jamais la ville seule.
+      // Sans ville connue, un nom seul est trop ambigu : il n'est pas cherché.
+      const steps = [...(city ? names.map((q) => () => nominatimSearch(q, city)) : []), ...addresses.map((q) => () => nominatimSearch(q, city)), ...addresses.map((q) => () => photonSearch(q, city))].slice(0, 6)
+      for (const [i, step] of steps.entries()) {
+        if (i) await new Promise((r) => setTimeout(r, 1100)) // règle d'usage : 1 requête par seconde
+        try { const r = await step(); if (r.ok) return { ok: true, lat: r.lat, lng: r.lng, source: 'geocoded', precision: 'approximate', url: href } } catch { /* service suivant */ }
+      }
+      return { ok: false, noCoordinates: true, reason: 'Position introuvable à partir de l’adresse et du nom. Cliquez sur « Ouvrir dans Google Maps », puis sur « Partager » → « Copier le lien », et collez ce lien ici, ou placez le contact sur la carte.' }
+    }
+    return { ok: false, noCoordinates: true, reason: 'Ce lien de recherche Google Maps ne contient pas la position. Cliquez sur « Ouvrir dans Google Maps », puis sur « Partager » → « Copier le lien », et collez ce lien ici.' }
   }
 
   /* ================================================================== */
@@ -1558,6 +1696,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       if (!targets.length) throw httpError(400, 'aucun contact sélectionné')
       if (body.action === 'assign') { need(user, 'databases.manage'); const n = assignAgentToContacts(user, targets.map((c) => c.id), body.agentId || null); saveDb(db); return send(200, { updated: n }) }
       need(user, 'contacts.edit')
+      if (!isCrmAdmin(user)) for (const c of targets) needContactWork(user, c)
       if (body.action === 'status') { const s = oneOf(body.status, CONTACT_STATUSES, 'statut', null); if (!s) throw httpError(400, 'statut requis'); for (const c of targets) { c.status = s; c.updatedAt = nowIso() } log(user, 'contact.updated', 'contact', null, { bulk: targets.length, status: s }) }
       else if (body.action === 'tags') { const tags = tagList(body.tags) || []; for (const c of targets) { c.tags = [...new Set([...(c.tags || []), ...tags])].slice(0, 30); c.updatedAt = nowIso() } log(user, 'contact.updated', 'contact', null, { bulk: targets.length, tags }) }
       else if (body.action === 'archive') { need(user, 'databases.manage'); for (const c of targets) { c.archived = true; c.updatedAt = nowIso() } log(user, 'contact.archived', 'contact', null, { bulk: targets.length }) }
@@ -1580,6 +1719,10 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
           ...appointments.map((x) => ({ at: x.createdAt, kind: 'appointment', title: `Rendez-vous ${x.date} ${x.start}`, detail: settings().labels.appointment[x.status] || x.status, by: x.agentName })),
           ...(c.noteLog || []).map((n) => ({ at: n.at, kind: 'note', title: 'Note', detail: n.text, by: n.byName })),
           ...db.crmActivity.filter((a) => a.entityId === c.id && ['contact.updated', 'contact.created'].includes(a.action)).map((a) => ({ at: a.at, kind: 'activity', title: a.action === 'contact.created' ? 'Contact créé' : 'Fiche modifiée', detail: (a.details?.fields || []).join(', '), by: a.userName })),
+          ...db.crmActivity.filter((a) => a.entityId === c.id && a.action === 'contact.assigned').map((a) => {
+            const to = a.details?.agentId ? userById(a.details.agentId)?.name || 'un agent' : ''
+            return { at: a.at, kind: 'activity', title: a.details?.auto ? `Attribué à ${to} (première action)` : to ? `Attribué à ${to}` : 'Attribution retirée', detail: '', by: a.userName }
+          }),
         ].sort((a, b) => b.at.localeCompare(a.at))
         const zones = db.crmZones.filter((z) => inZone(z, c)).map((z) => ({ id: z.id, name: z.name, color: z.color }))
         return send(200, { contact: contactOut(c), calls, appointments, timeline, zones })
@@ -1599,6 +1742,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         if ('nextCallbackAt' in editable && editable.nextCallbackAt) c.callbackNotifiedFor = null
         c.updatedAt = nowIso()
         log(user, 'contact.updated', 'contact', c.id, { fields: Object.keys(editable).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(c[k])) })
+        claimContact(user, c)
         saveDb(db)
         return send(200, contactOut(c))
       }
@@ -1620,6 +1764,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       const note = { id: id('note'), at: nowIso(), by: user.id, byName: user.name, text: text(body.text, 4000, 'note', { required: true }) }
       c.noteLog = [...(c.noteLog || []), note].slice(-200); c.updatedAt = nowIso()
       log(user, 'contact.updated', 'contact', c.id, { fields: ['note'] })
+      claimContact(user, c)
       saveDb(db)
       return send(201, note)
     }
@@ -1627,10 +1772,22 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       need(user, 'contacts.edit')
       const c = contactById(m[1])
       needContactWork(user, c)
-      c.lat = optCoord(body.lat, -90, 90, 'latitude'); c.lng = optCoord(body.lng, -180, 180, 'longitude')
-      if ((c.lat === null) !== (c.lng === null)) throw httpError(400, 'latitude et longitude vont ensemble')
-      c.locationSource = c.lat === null ? null : 'manual'; c.updatedAt = nowIso()
+      if ('mapsUrl' in body) {
+        const raw = text(body.mapsUrl, 2000, 'lien Google Maps', { required: true })
+        const r = await locateFromMapsUrl(raw, c, { explicit: body.lookup !== false })
+        if (!r.ok) throw httpError(r.noCoordinates ? 422 : 400, r.reason)
+        c.mapsUrl = raw; c.lat = r.lat; c.lng = r.lng; c.locationSource = r.source; c.locationPrecision = r.precision; c.geocodeError = null; c.updatedAt = nowIso()
+        log(user, 'contact.updated', 'contact', c.id, { fields: ['location', 'mapsUrl'] })
+        claimContact(user, c)
+        saveDb(db)
+        return send(200, contactOut(c))
+      }
+      const lat = optCoord(body.lat, -90, 90, 'latitude'), lng = optCoord(body.lng, -180, 180, 'longitude')
+      if ((lat === null) !== (lng === null)) throw httpError(400, 'latitude et longitude vont ensemble')
+      c.lat = lat; c.lng = lng
+      c.locationSource = c.lat === null ? null : 'manual'; c.locationPrecision = c.lat === null ? null : 'place'; c.updatedAt = nowIso()
       log(user, 'contact.updated', 'contact', c.id, { fields: ['location'] })
+      claimContact(user, c)
       saveDb(db)
       return send(200, contactOut(c))
     }
@@ -1728,6 +1885,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       notify([a.agentId, ...adminIds()].filter((x) => x !== user.id), 'appointment.created', 'Nouveau rendez-vous', `${a.title} · ${a.date} ${a.start}`, { appointmentId: a.id })
       if (a.commercialId) notify([a.commercialId], 'appointment.created', 'Nouveau rendez-vous sur le terrain', `${a.title} · ${a.date} ${a.start}${a.city ? ` · ${a.city}` : ''}`, { appointmentId: a.id })
       log(user, 'appointment.created', 'appointment', a.id, { contactId: c.id, date: a.date })
+      claimContact(user, c)
       saveDb(db)
       return send(201, appointmentOut(a))
     }
@@ -2041,7 +2199,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   }
 
   /* ---------- Aides dépendantes du routeur ---------- */
-  const contactSorters = { mainSector: (c) => lower(classificationValue(c, 'mainSector')), businessCategory: (c) => lower(classificationValue(c, 'businessCategory')), name: (c) => lower(c.fullName), city: (c) => lower(c.city), status: (c) => c.status, lastContact: (c) => c.lastContactAt || '', nextCallback: (c) => c.nextCallbackAt || '', createdAt: (c) => c.createdAt, updatedAt: (c) => c.updatedAt }
+  const contactSorters = { leadOpportunity: (c) => lower(classificationValue(c, 'leadOpportunity')), mainSector: (c) => lower(classificationValue(c, 'mainSector')), businessCategory: (c) => lower(classificationValue(c, 'businessCategory')), name: (c) => lower(c.fullName), city: (c) => lower(c.city), status: (c) => c.status, lastContact: (c) => c.lastContactAt || '', nextCallback: (c) => c.nextCallbackAt || '', createdAt: (c) => c.createdAt, updatedAt: (c) => c.updatedAt }
   function filterContacts(u, q, { own = false } = {}) {
     const f = readFilters(q)
     const sc = scopeOf(u)
@@ -2052,7 +2210,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     const hasLocation = q.get('hasLocation')
     const unassigned = q.get('unassigned') === '1'
     return db.crmContacts.filter((c) => (own ? contactEditable : contactVisible)(u, c, sc) && Boolean(c.archived) === archived
-      && (!f.q || `${c.fullName} ${c.phone} ${c.phone2} ${c.email} ${c.city} ${c.address} ${classificationValue(c, 'mainSector')} ${classificationValue(c, 'businessCategory')} ${(c.tags || []).join(' ')}`.toLowerCase().includes(f.q))
+      && (!f.q || `${c.fullName} ${c.phone} ${c.phone2} ${c.email} ${c.city} ${c.address} ${classificationValue(c, 'mainSector')} ${classificationValue(c, 'businessCategory')} ${classificationValue(c, 'leadOpportunity')} ${(c.tags || []).join(' ')}`.toLowerCase().includes(f.q))
       && (!f.databaseId || c.databaseId === f.databaseId)
       && (!f.campaignId || campaignOfContact(c) === f.campaignId)
       && (!f.agentId || c.agentId === f.agentId) && (!unassigned || !c.agentId)

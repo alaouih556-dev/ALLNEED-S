@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Archive, CalendarPlus, Contact as ContactIcon, Pencil, PhoneCall, Plus, Tags, UserCheck, X } from 'lucide-react'
+import { Archive, CalendarPlus, Contact as ContactIcon, Lock, Pencil, PhoneCall, Plus, Tags, UserCheck, X } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Button, Field, Input, Modal, Select } from '@/components/ui'
-import { DataTable, ExportButtons, FilterBar, RequirePermission, StatusPill, crmGet, crmSend, errorText, fmtDateTime, statusOptions, useCrm, useCrmQuery, useFilterState, useLookupFilters, useNotify, type Column, type Contact, type Page } from '@/features/crm/core'
+import { DataTable, ExportButtons, FilterBar, NeedChips, RequirePermission, StatusPill, crmGet, crmSend, errorText, fmtDateTime, statusOptions, useCrm, useCrmQuery, useFilterState, useLookupFilters, useNotify, type Column, type Contact, type Page } from '@/features/crm/core'
 import { AppointmentModal, CallModal, ContactModal, crmMemberLabel } from '@/features/crm/forms'
 import { EXPORT_COLUMNS, exportValue } from '../bases/$id'
 
@@ -51,6 +51,7 @@ function ContactsPage() {
   const columns: Column<Contact>[] = [
     { key: 'name', label: 'Contact', sort: 'name', render: (c) => <div className="min-w-0"><p className="truncate font-semibold text-ink-950">{c.fullName}</p><p className="truncate text-xs text-ink-500">{c.phone || c.email}{c.tags?.length ? ` · ${c.tags.slice(0, 3).join(', ')}` : ''}</p></div> },
     { key: 'city', label: 'Ville', sort: 'city', hideOn: 'md', render: (c) => <span className="text-xs text-ink-600">{c.city || '—'}</span> },
+    { key: 'needs', label: 'Besoins', sort: 'leadOpportunity', hideOn: 'md', render: (c) => <NeedChips compact value={c.leadOpportunity} /> },
     { key: 'mainSector', label: 'Main_Sector', sort: 'mainSector', hideOn: 'md', render: (c) => <span className="block max-w-[150px] truncate text-xs text-ink-600" title={c.mainSector || undefined}>{c.mainSector || '—'}</span> },
     { key: 'businessCategory', label: 'Business_Category', sort: 'businessCategory', hideOn: 'md', render: (c) => <span className="block max-w-[170px] truncate text-xs text-ink-600" title={c.businessCategory || undefined}>{c.businessCategory || '—'}</span> },
     { key: 'status', label: 'Statut', sort: 'status', render: (c) => <StatusPill kind="contact" value={c.status} /> },
@@ -103,14 +104,18 @@ function ContactsPage() {
         onSelect={setSelected}
         onRowClick={(c) => void navigate({ to: '/crm/contacts/$id' as any, params: { id: c.id } as any })}
         empty={{ icon: <ContactIcon size={20} />, title: 'Aucun contact', text: Object.keys(values).some((k) => !['page', 'pageSize', 'sort', 'dir'].includes(k)) ? 'Aucun contact ne correspond à ces filtres.' : isAdmin ? 'Importez un fichier dans une base, ou créez un contact.' : 'Aucun contact ne vous est assigné pour le moment.' }}
-        rowActions={(c) => (
+        rowActions={(c) => {
+          // Contact suivi par un autre agent : consultable seulement (le serveur refuse aussi).
+          if (!isAdmin && c.agentId && c.agentId !== me?.user.id) return <span className="inline-flex px-2 text-ink-400" title={`Suivi par ${c.agentName} : consultation seulement`} aria-label={`Suivi par ${c.agentName}`}><Lock size={14} /></span>
+          return (
           <>
             {can('contacts.edit') ? <Button size="sm" variant="ghost" title="Modifier" aria-label={`Modifier ${c.fullName}`} onClick={() => setEditing(c)}><Pencil size={14} /></Button> : null}
             {isAdmin ? <Button size="sm" variant="ghost" title="Assigner" aria-label={`Assigner ${c.fullName}`} onClick={() => setAssigning(c)}><UserCheck size={14} /></Button> : null}
             {can('calls.create') ? <Button size="sm" variant="ghost" title="Enregistrer un appel" aria-label={`Appel avec ${c.fullName}`} onClick={() => setCalling(c)}><PhoneCall size={14} /></Button> : null}
             {can('appointments.create') ? <Button size="sm" variant="ghost" title="Prendre un rendez-vous" aria-label={`Rendez-vous avec ${c.fullName}`} onClick={() => setBooking({ contact: c })}><CalendarPlus size={14} /></Button> : null}
           </>
-        )}
+          )
+        }}
       />
 
       {creating ? <ContactModal contact={null} defaultDatabaseId={values.databaseId} onClose={() => setCreating(false)} onSaved={() => void reload()} /> : null}

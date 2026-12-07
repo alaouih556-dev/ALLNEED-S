@@ -22,6 +22,8 @@ export const CRM_FIELDS: Array<{ key: string; label: string; synonyms: string[] 
   { key: 'country', label: 'Pays', synonyms: ['pays', 'country'] },
   { key: 'mainSector', label: 'Main_Sector', synonyms: ['main sector', 'mainsector', 'secteur principal', 'secteur', 'sector'] },
   { key: 'businessCategory', label: 'Business_Category', synonyms: ['business category', 'businesscategory', 'categorie business', 'categorie d activite', 'catégorie d’activité'] },
+  { key: 'leadOpportunity', label: 'Besoins (Lead_Opportunity)', synonyms: ['lead opportunity', 'leadopportunity', 'opportunity', 'opportunite', 'opportunité', 'besoins', 'besoin', 'needs', 'need'] },
+  { key: 'mapsUrl', label: 'Lien Google Maps', synonyms: ['google maps url', 'googlemapsurl', 'google maps', 'maps url', 'lien google maps', 'lien maps', 'maps', 'map url'] },
   { key: 'lat', label: 'Latitude', synonyms: ['latitude', 'lat'] },
   { key: 'lng', label: 'Longitude', synonyms: ['longitude', 'lng', 'lon', 'long'] },
   { key: 'notes', label: 'Notes', synonyms: ['notes', 'note', 'commentaire', 'commentaires', 'remarque', 'remarques', 'comment'] },
