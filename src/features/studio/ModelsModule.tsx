@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { AlertTriangle, Box, Download, ImagePlus, Images, Loader2, Megaphone, Orbit, RefreshCcw, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import { AlertTriangle, Box, Download, ImagePlus, Images, Loader2, Maximize2, Megaphone, Minimize2, Orbit, RefreshCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import { Alert, Badge, Button, Field, Input, Select, Textarea } from '@/components/ui'
 import { EmptyBox, LoadingRows, Panel } from '@/components/admin-kit'
 import { apiRequest } from '@/lib/accompagnement'
@@ -10,6 +11,29 @@ import { ModuleHeader, useStudio } from './kit'
 const FLOW_ICONS: Record<string, typeof Wand2> = { 'photo-image': Wand2, 'product-ads': Megaphone, 'photo-3d-ad': Box, 'photo-3d-360': Orbit }
 const ACTIVE = new Set(['submitting', 'running'])
 type Upload = { id: string; name: string; url: string }
+type PromptPresetKey = 'view-360' | 'effect-3d'
+
+const PROMPT_PRESETS: Record<PromptPresetKey, { label: string; description: string; prompt: string }> = {
+  'view-360': {
+    label: 'Vue à 360°',
+    description: 'Pour voir le produit ou le lieu sous tous les angles.',
+    prompt: "Transformation en vue 360° fluide autour du sujet principal, rotation complète et régulière à 360 degrés, éclairage studio doux et homogène, fond épuré professionnel, conservation fidèle des détails, textures et proportions d'origine.",
+  },
+  'effect-3d': {
+    label: 'Effet 3D',
+    description: 'Donne du relief et une impression de volume 3D.',
+    prompt: "Conversion de la photo en rendu 3D photoréaliste en perspective isométrique, profondeur de champ naturelle, ombres douces réalistes, matériaux et textures haute définition, éclairage studio équilibré.",
+  },
+}
+
+const DEFAULT_PROMPT_PRESET: Record<string, PromptPresetKey> = {
+  'photo-image': 'effect-3d',
+  'product-ads': 'effect-3d',
+  'photo-3d-ad': 'effect-3d',
+  'photo-3d-360': 'view-360',
+}
+
+const isPromptInput = (input: StudioInput) => (input.type === 'text' || input.multiline) && /prompt|consigne|instruction/i.test(`${input.id} ${input.label}`)
 
 /* ---------- 8. 3D & 360° : workflows Magnific privés, conservés tels quels ---------- */
 export function ModelsModule() {
@@ -88,7 +112,10 @@ export function ModelsModule() {
 }
 
 function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflow: StudioWorkflow; organizations: StudioPayload['organizations']; defaultOrgId: string; onCreated: (item: StudioGeneration) => void }) {
+  const promptInput = workflow.inputs.find(isPromptInput)
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(workflow.inputs.filter((input) => input.type !== 'creation' && input.defaultValue != null).map((input) => [input.id, String(input.defaultValue)])))
+  const [promptPreset, setPromptPreset] = useState<PromptPresetKey>(() => DEFAULT_PROMPT_PRESET[workflow.key] ?? 'effect-3d')
+  const [promptDetails, setPromptDetails] = useState('')
   const [uploads, setUploads] = useState<Record<string, Upload>>({})
   const [orgId, setOrgId] = useState(organizations.some((org) => org.id === defaultOrgId) ? defaultOrgId : '')
   const [busy, setBusy] = useState(false)
@@ -97,7 +124,25 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
   // Conservée si le réseau échoue : renvoyer le formulaire ne relance pas une seconde génération.
   const submissionKey = useRef(newKey())
   const available = workflow.state === 'available'
-  const missing = useMemo(() => workflow.inputs.some((input) => input.required && input.defaultValue == null && !(input.type === 'creation' ? uploads[input.id] : values[input.id]?.trim())), [workflow, uploads, values])
+  const presetPrompt = PROMPT_PRESETS[promptPreset].prompt
+  const promptPrefix = presetPrompt ? `${presetPrompt} Détails supplémentaires : ` : ''
+  const maxPromptDetails = Math.max(0, 4000 - promptPrefix.length)
+  const combinedPrompt = presetPrompt
+    ? promptDetails.trim() ? `${promptPrefix}${promptDetails.trim()}` : presetPrompt
+    : promptDetails.trim()
+  const missing = useMemo(() => workflow.inputs.some((input) => {
+    if (!input.required) return false
+    if (input.id === promptInput?.id) return !combinedPrompt.trim()
+    if (input.defaultValue != null) return false
+    return input.type === 'creation' ? !uploads[input.id] : !values[input.id]?.trim()
+  }), [workflow, promptInput, combinedPrompt, uploads, values])
+
+  const choosePromptPreset = (key: PromptPresetKey) => {
+    setPromptPreset(key)
+    const preset = PROMPT_PRESETS[key].prompt
+    const prefixLength = preset ? `${preset} Détails supplémentaires : `.length : 0
+    setPromptDetails((current) => current.slice(0, Math.max(0, 4000 - prefixLength)))
+  }
 
   const addFile = async (input: StudioInput, file?: File) => {
     if (!file) return
@@ -121,7 +166,7 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
     setError('')
     try {
       const inputs = Object.fromEntries(workflow.inputs.flatMap((input) => {
-        const value = input.type === 'creation' ? uploads[input.id]?.id : values[input.id]
+        const value = input.type === 'creation' ? uploads[input.id]?.id : input.id === promptInput?.id ? combinedPrompt : values[input.id]
         return value ? [[input.id, value]] : []
       }))
       const generation = await postJson<StudioGeneration>('/api/studio/generations', { submissionKey: submissionKey.current, workflowKey: workflow.key, orgId: orgId || undefined, inputs })
@@ -157,6 +202,40 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
               </label>
             )}
           </div>
+        ) : input.id === promptInput?.id ? (
+          <div key={input.id} className="space-y-4">
+            <section className="min-w-0 space-y-2" aria-labelledby={`${input.id}-preset-title`}>
+              <h3 id={`${input.id}-preset-title`} className="text-sm font-semibold text-ink-800">Choisissez le style de rendu</h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(Object.entries(PROMPT_PRESETS) as Array<[PromptPresetKey, typeof PROMPT_PRESETS[PromptPresetKey]]>).map(([key, preset]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={promptPreset === key}
+                    onClick={() => choosePromptPreset(key)}
+                    className={cn(
+                      'w-full rounded-xl border p-3 text-left text-xs font-semibold leading-snug transition',
+                      promptPreset === key ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-200' : 'border-ink-200 bg-white hover:border-brand-300 hover:bg-ink-50',
+                    )}
+                  >
+                    <span className="block text-ink-900">{preset.label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-ink-500">{PROMPT_PRESETS[promptPreset].description}</p>
+            </section>
+            <Field
+              label="Ajouter un détail (facultatif)"
+            >
+              <Textarea
+                rows={3}
+                maxLength={maxPromptDetails}
+                value={promptDetails}
+                onChange={(event) => setPromptDetails(event.target.value.slice(0, maxPromptDetails))}
+                placeholder="Ex. : fond blanc, lumière douce, style moderne..."
+              />
+            </Field>
+          </div>
         ) : (
           <Field key={input.id} label={input.label} required={input.required}>
             {input.type === 'select' && input.options.length ? (
@@ -191,11 +270,18 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
   )
 }
 
-function AssetView({ asset }: { asset: StudioAsset }) {
+function AssetView({ asset, onPreview }: { asset: StudioAsset; onPreview: (asset: StudioAsset, trigger: HTMLButtonElement) => void }) {
   if (!asset.available) return <div className="pj-asset-expired">Fichier expiré</div>
   return (
     <figure className="pj-asset">
-      {asset.type === 'image' ? <img src={asset.url} alt="Rendu généré (image fixe)" loading="lazy" /> : asset.type === 'video' ? <video src={asset.url} controls playsInline loop preload="metadata" aria-label="Rendu vidéo (rotation 360° si le workflow la produit)" /> : <audio src={asset.url} controls />}
+      {asset.type === 'image' ? (
+        <button type="button" className="group relative block w-full cursor-zoom-in text-left" aria-label="Agrandir l’image" onClick={(event) => onPreview(asset, event.currentTarget)}>
+          <img src={asset.url} alt="Rendu généré (image fixe)" loading="lazy" />
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-ink-950/70 px-2 py-2 text-xs font-semibold text-white">
+            <Maximize2 size={14} />Agrandir l’image
+          </span>
+        </button>
+      ) : asset.type === 'video' ? <video src={asset.url} controls playsInline loop preload="metadata" aria-label="Rendu vidéo (rotation 360° si le workflow la produit)" /> : <audio src={asset.url} controls />}
       <figcaption className="pj-asset-type">{asset.type === 'image' ? 'Image' : asset.type === 'video' ? 'Vidéo' : 'Audio'}</figcaption>
       <a href={asset.downloadUrl} download aria-label="Télécharger" className="pj-asset-dl"><Download size={15} /></a>
     </figure>
@@ -205,6 +291,36 @@ function AssetView({ asset }: { asset: StudioAsset }) {
 function GenerationCard({ generation }: { generation: StudioGeneration }) {
   const status = GENERATION_STATUS[generation.status] ?? { label: generation.status, tone: 'neutral' as const }
   const active = ACTIVE.has(generation.status)
+  const [previewAsset, setPreviewAsset] = useState<StudioAsset | null>(null)
+  const [isExpanded, setIsExpanded] = useState(false)
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const previewCloseRef = useRef<HTMLButtonElement | null>(null)
+  const openPreview = useCallback((asset: StudioAsset, trigger: HTMLButtonElement) => {
+    previewTriggerRef.current = trigger
+    setIsExpanded(false)
+    setPreviewAsset(asset)
+  }, [])
+  const closePreview = useCallback(() => {
+    setIsExpanded(false)
+    setPreviewAsset(null)
+    previewTriggerRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!previewAsset) return
+    const previousOverflow = document.body.style.overflow
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePreview()
+    }
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKeyDown)
+    previewCloseRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [previewAsset, closePreview])
+
   return (
     <article className="pj-gen-card">
       <header>
@@ -216,8 +332,48 @@ function GenerationCard({ generation }: { generation: StudioGeneration }) {
       </header>
       {generation.prompt ? <p className="pj-gen-prompt">{generation.prompt}</p> : null}
       {generation.error ? <p className="pj-gen-error"><AlertTriangle size={13} />{generation.error}</p> : null}
-      {generation.assets.length ? <div className="pj-asset-grid">{generation.assets.map((asset) => <AssetView key={asset.id} asset={asset} />)}</div> : null}
+      {generation.assets.length ? <div className="pj-asset-grid">{generation.assets.map((asset) => <AssetView key={asset.id} asset={asset} onPreview={openPreview} />)}</div> : null}
       {generation.assets.some((asset) => asset.temporary && asset.available) ? <p className="pj-gen-note">Copie sécurisée en cours. Téléchargez ce fichier si elle n’aboutit pas : le lien expire après 12 heures.</p> : null}
+      {previewAsset && typeof document !== 'undefined' ? createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={closePreview}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Aperçu de l’image"
+            className="flex max-h-[95vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-end gap-2 border-b border-ink-100 p-3">
+              <a href={previewAsset.downloadUrl} download aria-label="Télécharger" title="Télécharger" className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2">
+                <Download size={17} /><span>Télécharger</span>
+              </a>
+              <button ref={previewCloseRef} type="button" onClick={closePreview} aria-label="Fermer" title="Fermer" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-600 transition hover:bg-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+                <X size={19} />
+              </button>
+            </div>
+            <div className="relative flex max-h-[calc(95vh-4rem)] min-h-0 w-full items-center justify-center overflow-auto p-4">
+              <img
+                src={previewAsset.url}
+                alt="Rendu généré (image fixe)"
+                className={cn(
+                  'h-auto w-auto rounded-lg object-contain transition-all duration-300',
+                  isExpanded ? 'max-h-[85vh] max-w-[90vw]' : 'max-h-[60vh] max-w-full',
+                )}
+              />
+              <button
+                type="button"
+                onClick={() => setIsExpanded((expanded) => !expanded)}
+                aria-label={isExpanded ? 'Réduire' : 'Agrandir'}
+                title={isExpanded ? 'Réduire' : 'Agrandir'}
+                className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-ink-800 shadow-md transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              >
+                {isExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
     </article>
   )
 }
