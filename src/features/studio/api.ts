@@ -4,7 +4,7 @@ import { newKey, postJson, uploadImage } from '@/features/projects/api'
 export { newKey, postJson, uploadImage }
 export const api = apiRequest
 
-export type ModuleKey = 'profile' | 'descriptions' | 'logo' | 'brand' | 'social' | 'site' | 'newsletter' | 'photo' | 'models' | 'pro' | 'library'
+export type ModuleKey = 'profile' | 'descriptions' | 'logo' | 'brand' | 'social' | 'site' | 'newsletter' | 'photo' | 'models' | 'pro' | 'avatar' | 'library'
 
 export type Asset = { id: string; kind: string; source: 'upload' | 'generated'; name: string; mime: string; size: number; width: number | null; height: number | null; provider: string | null; createdAt: string; url: string; downloadUrl: string }
 export type Palette = { primary: string; secondary: string; accent: string; background: string; text: string }
@@ -41,7 +41,7 @@ export const LOGO_STYLE_LABEL: Record<string, string> = { modern: 'Moderne', lux
 export const SITE_STYLE_LABEL: Record<string, string> = { auto: 'Automatique', premium: 'Premium & élégant', bold: 'Audacieux & moderne', dark: 'Sombre & raffiné', minimal: 'Épuré & minimal', warm: 'Chaleureux & convivial', corporate: 'Corporate & rassurant', custom: 'Personnalisé' }
 export const SITE_SECTION_LABEL: Record<string, string> = { presentation: 'Présentation', valeur: 'Proposition de valeur', services: 'Services', produits: 'Produits', galerie: 'Galerie', avantages: 'Avantages', faq: 'FAQ', contact: 'Contact', whatsapp: 'Bouton WhatsApp', social: 'Réseaux sociaux' }
 export const PHOTO_MODE_LABEL: Record<string, string> = { studio: 'Photo produit professionnelle', white: 'Fond blanc pur', gradient: 'Fond dégradé doux', luxury: 'Studio luxe', lifestyle: 'Lifestyle', advertising: 'Composition publicitaire', background: 'Remplacement d’arrière-plan', enhance: 'Amélioration d’image', 'remove-background': 'Détourage', custom: 'Consigne personnalisée' }
-export const TYPE_LABEL: Record<string, string> = { description: 'Descriptions', logo: 'Logos', brand: 'Identité de marque', social: 'Réseaux sociaux', site: 'Mini-sites', newsletter: 'Newsletters', photo: 'Photos produit', model3d: 'Modèles 3D', panorama: 'Contenus 360°', professional: 'Sites professionnels' }
+export const TYPE_LABEL: Record<string, string> = { description: 'Descriptions', logo: 'Logos', brand: 'Identité de marque', social: 'Réseaux sociaux', site: 'Mini-sites', newsletter: 'Newsletters', photo: 'Photos produit', avatar: 'Avatars IA', model3d: 'Modèles 3D', panorama: 'Contenus 360°', professional: 'Sites professionnels' }
 
 export const formatDate = (value?: string | null) => (value ? new Date(value).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
 export const errorMessage = (cause: unknown) => (cause instanceof Error ? cause.message : 'Une erreur est survenue.')

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Box, Building2, Check, FileText, Globe, Image as ImageIcon, Library, Mail, Megaphone, Palette, PenTool, Plus, Settings2, ShieldCheck, Sparkles } from 'lucide-react'
+import { Box, Building2, Check, FileText, Globe, Image as ImageIcon, Library, Mail, Megaphone, Palette, PenTool, Plus, Settings2, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Button, Select } from '@/components/ui'
 import { LoadingRows, Panel } from '@/components/admin-kit'
@@ -14,6 +14,7 @@ import { MiniSiteModule } from './MiniSiteModule'
 import { NewsletterModule } from './NewsletterModule'
 import { ModelsModule } from './ModelsModule'
 import { ProSiteModule } from './ProSiteModule'
+import { AvatarModule } from './AvatarModule'
 import { LibraryModule } from './LibraryModule'
 import { postJson } from './api'
 
@@ -28,6 +29,7 @@ export const MODULES: Array<{ key: ModuleKey; label: string; hint: string; icon:
   { key: 'photo', label: 'Photo IA', hint: 'Photos produit', icon: ImageIcon, done: 'photo' },
   { key: 'models', label: '3D & 360°', hint: 'Workflows Magnific', icon: Box },
   { key: 'pro', label: 'Site Web Professionnel', hint: 'Réalisé par notre équipe', icon: ShieldCheck },
+  { key: 'avatar', label: 'Avatar IA', hint: "Création d'avatar & vidéo", icon: UserRound },
   { key: 'library', label: 'Mes créations', hint: 'Toute la bibliothèque', icon: Library },
 ]
 const LAST_PROFILE = 'an-studio-profile'
@@ -136,7 +138,7 @@ export function StudioWorkspace() {
                 return (
                   <button key={item.key} type="button" className={cn('st-nav-item', module === item.key && 'is-on', complete && 'is-done')} aria-current={module === item.key ? 'page' : undefined} onClick={() => go(item.key)}>
                     <span className="st-nav-icon">{complete ? <Check size={14} /> : <item.icon size={15} />}</span>
-                    <span className="min-w-0"><b>{index > 0 && index < 10 ? `${index}. ` : ''}{item.label}</b><small>{item.hint}</small></span>
+                    <span className="min-w-0"><b>{index > 0 && index < 11 ? `${index}. ` : ''}{item.label}</b><small>{item.hint}</small></span>
                   </button>
                 )
               })}
@@ -152,6 +154,7 @@ export function StudioWorkspace() {
               {module === 'photo' ? <PhotoModule /> : null}
               {module === 'models' ? <ModelsModule /> : null}
               {module === 'pro' ? <ProSiteModule /> : null}
+              {module === 'avatar' ? <AvatarModule /> : null}
               {module === 'library' ? <LibraryModule /> : null}
             </section>
           </div>

@@ -32,7 +32,9 @@ let geminiCalls = 0
 /** Réponses imposées au faux Gemini, consommées dans l'ordre (statut HTTP, délai, corps). */
 const geminiPlan = []
 const geminiModels = []
+const geminiRequests = []
 let imageCalls = 0
+const imageRequests = []
 /** Réponse factice conforme au schéma JSON demandé. */
 const sample = (schema, key = '') => {
   if (schema.enum) return schema.enum[0]
@@ -48,6 +50,7 @@ const fake = createServer(async (req, res) => {
     if (req.headers['x-goog-api-key'] !== 'fake-gemini-key') return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid' } })
     const body = await readJson(req)
     geminiCalls++
+    geminiRequests.push(body)
     geminiModels.push(decodeURIComponent(req.url.split('/models/')[1].split(':')[0]))
     const step = geminiPlan.shift()
     if (step?.delay) await new Promise((done) => setTimeout(done, step.delay))
@@ -58,7 +61,9 @@ const fake = createServer(async (req, res) => {
   if (req.headers['x-magnific-api-key'] === 'fake-test-key' && req.method === 'POST' && req.url === '/v1/ai/text-to-image') {
     const body = await readJson(req)
     imageCalls++
-    return send(200, { data: Array.from({ length: body.num_images }, () => ({ base64: PNG.toString('base64'), has_nsfw: false })), meta: { image: { size: body.image.size, width: 1024, height: 1024 } } })
+    imageRequests.push(body)
+    const dimensions = body.image.size === 'portrait_2_3' ? { width: 1024, height: 1536 } : { width: 1024, height: 1024 }
+    return send(200, { data: Array.from({ length: body.num_images }, () => ({ base64: PNG.toString('base64'), has_nsfw: false })), meta: { image: { size: body.image.size, ...dimensions } } })
   }
   if (req.headers['x-magnific-api-key'] !== 'fake-test-key') return send(401, {})
   if (req.method === 'GET' && /^\/v1\/ai\/flows\/[A-Za-z0-9]+$/.test(req.url)) return send(200, { data: { sqid: req.url.split('/').pop(), name: 'Flow', tool_metadata: { total_cost: 5 }, inputs: [{ id: 'n1', api_key: 'photo', type: 'creation', label: 'Photo', required: true, config: { mediaType: 'image' } }, { id: 'n2', api_key: 'prompt', type: 'text', label: 'Prompt', required: true }] } })
@@ -246,6 +251,41 @@ try {
   check('profile: other org cannot read', (await call('ownerB', 'GET', `/api/studio/profiles/${pid}`)).status === 404)
   check('profile: other org list excludes', !(await call('ownerB', 'GET', '/api/studio/profiles')).data.some((item) => item.id === pid))
   check('profile: org commercial can read', (await call('am', 'GET', `/api/studio/profiles/${pid}`)).status === 200)
+
+  /* Avatar IA (Gemini prompt -> Magnific image, 2:3 portrait) */
+  const avatarGeminiBefore = geminiCalls
+  const avatarImageBefore = imageCalls
+  const avatar = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/avatars`, {
+    submissionKey: 'avatar-portrait-2-3',
+    persona: 'modern tech founder',
+    personaDetails: 'Gender: Female',
+    faceStyle: 'photorealistic',
+    faceDetails: 'Expression: Friendly smile; Aspect ratio: 2:3 Portrait',
+    bodyShape: 'average',
+    framing: 'head-and-shoulders',
+    aspectRatio: '2:3 Portrait',
+    bodyDetails: 'Dress code: Smart Casual; Navy blazer',
+    skinTone: 'brown',
+    skinToneDetails: '#D4A373',
+    outfitPalette: 'Navy #1D3557; Teal #168C8C',
+    backgroundTone: 'Modern blurred office; soft daylight',
+    hairColor: 'dark brown',
+    hairDetails: 'Short textured; #281810',
+    language: 'Français',
+    languageDetails: '',
+    voiceStyle: 'warm and confident',
+    voiceDetails: '',
+  })
+  const avatarImageRequest = imageRequests[avatarImageBefore]
+  const avatarPromptRequest = geminiRequests[avatarGeminiBefore]
+  check('avatar: Gemini prompt generated then Magnific image created', avatar.status === 201 && avatar.data?.status === 'completed' && geminiCalls === avatarGeminiBefore + 1 && imageCalls === avatarImageBefore + 1 && avatarPromptRequest?.contents?.[0]?.parts?.[0]?.text?.includes('Write one polished English prompt'))
+  check('avatar: 2:3 portrait maps to Magnific portrait_2_3', avatarImageRequest?.image?.size === 'portrait_2_3' && avatar.data?.input?.aspectRatio === '2:3 Portrait')
+  check('avatar: Gemini prompt passed to Magnific and portrait dimensions returned', avatar.data?.output?.prompt === avatarImageRequest?.prompt && avatar.data?.assets?.length === 1 && avatar.data?.assets?.[0]?.width === 1024 && avatar.data?.assets?.[0]?.height === 1536)
+  const avatarHistory = await call('ownerA', 'GET', `/api/studio/profiles/${pid}/generations?type=avatar`)
+  check('avatar: generation is persisted in history', avatarHistory.status === 200 && Array.isArray(avatarHistory.data) && avatarHistory.data.some((item) => item.id === avatar.data?.id && item.output?.prompt === avatar.data?.output?.prompt))
+  const avatarDownload = avatar.data?.assets?.[0] ? await call('ownerA', 'GET', avatar.data.assets[0].downloadUrl) : { status: 0 }
+  check('avatar: generated asset download is available', avatarDownload.status === 200)
+
   check('profile: commercial cannot create for foreign org', (await call('am', 'POST', '/api/studio/profiles', { companyName: 'B', orgId: 'b' })).status === 403)
   const prospect = await call('agent1', 'POST', '/api/studio/profiles', { companyName: 'Prospect Riad', prospectName: 'M. Test' })
   check('profile: field commercial creates prospect workspace', prospect.status === 201 && prospect.data.isProspect)
