@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ClipboardList, FilePen } from 'lucide-react'
 import { MiniStat, StatGrid } from '@/components/admin-kit'
 import { createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, Check, Eye, FileCheck2, Gauge, LockKeyhole, Pencil, Send, ShieldCheck, Undo2 } from 'lucide-react'
+import { Check, Eye, FileCheck2, Gauge, LockKeyhole, Pencil, Send, ShieldCheck, Undo2 } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { PageHeader } from '@/components/layouts'
 import {

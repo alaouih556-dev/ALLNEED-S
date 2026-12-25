@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Gauge, Inbox, Layers, RefreshCcw } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Gauge, Inbox, Layers, RefreshCcw } from 'lucide-react'
 import { MiniStat } from '@/components/admin-kit'
 import { useDemo, tierLimit } from '@/store/store'
 import { PageHeader } from '@/components/layouts'
@@ -20,7 +20,7 @@ import {
   Tr,
 } from '@/components/ui'
 import { ACCESS_OFFERS } from '@/data/catalog'
-import { longDate, money, pct } from '@/lib/format'
+import { longDate } from '@/lib/format'
 import { percentage } from '@/lib/utils'
 import type { AccessTier } from '@/types'
 
@@ -40,7 +40,6 @@ function AdminQuotas() {
   const usedPct = percentage(sub.consumed, needsLimit)
   const activeNeeds = state.needs.filter((n) => !['signe', 'clos'].includes(n.status))
   const concurrentOk = activeNeeds.length <= concurrentLimit
-  const mrr = ACCESS_OFFERS.reduce((acc, o) => acc + (state.orgs.some((org) => org.tags.some((t) => t.includes(o.name))) ? o.priceYear : 0), 0)
   const remaining = Math.max(0, needsLimit - sub.consumed)
   const attention = usedPct >= 85 || !concurrentOk || sub.status !== 'actif'
   const nextStep = sub.status !== 'actif'

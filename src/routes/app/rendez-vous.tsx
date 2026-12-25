@@ -19,7 +19,7 @@ import {
   useDisclosure,
 } from '@/components/ui'
 import { MEETING_STATUS } from '@/lib/status'
-import { dateTime, longDate, relative, timeOnly } from '@/lib/format'
+import { dateTime, longDate, relative } from '@/lib/format'
 import { minutesToHours } from '@/lib/metrics'
 import { byId } from '@/lib/utils'
 import type { Meeting } from '@/types'

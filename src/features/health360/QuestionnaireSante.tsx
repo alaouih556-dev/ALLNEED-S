@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Send, Stethoscope, Target } from 'lucide-react'
 import {
   Alert,
@@ -121,26 +121,6 @@ function emptyAnswers(): Record<string, SanteAnswer> {
   return answers
 }
 
-function loadAnswers(orgId: string): Record<string, SanteAnswer> {
-  if (typeof window === 'undefined') return emptyAnswers()
-  try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + orgId)
-    if (!raw) return emptyAnswers()
-    const parsed = JSON.parse(raw) as Partial<Record<string, SanteAnswer>>
-    const answers: Record<string, SanteAnswer> = {}
-    for (const q of SANTE_QUESTIONS) {
-      const entry = parsed[q.id]
-      answers[q.id] = {
-        score: entry?.score ?? 0,
-        comment: typeof entry?.comment === 'string' ? entry.comment : '',
-      }
-    }
-    return answers
-  } catch {
-    return emptyAnswers()
-  }
-}
-
 function saveAnswers(orgId: string, answers: Record<string, SanteAnswer>) {
   if (typeof window === 'undefined') return
   try {
@@ -151,15 +131,14 @@ function saveAnswers(orgId: string, answers: Record<string, SanteAnswer>) {
 }
 
 export function QuestionnaireSante({ orgId: orgIdProp }: { orgId?: string }) {
-  const navigate = useNavigate()
   const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const orgId = orgIdProp || search?.get('orgId') || undefined
 
-  const [orgPickerOpen, setOrgPickerOpen] = useState(!Boolean(orgId))
+  const [, setOrgPickerOpen] = useState(!Boolean(orgId))
   const [orgs, setOrgs] = useState<Array<{ id: string; name: string; sector: string }>>([])
   const [orgsLoading, setOrgsLoading] = useState(false)
 
-  const { records, primary, submit, patchRecord, loading } = useDiagnosticRecord(orgId || null)
+  const { primary, submit, patchRecord } = useDiagnosticRecord(orgId || null)
 
   const [phase, setPhase] = useState<Phase>('accueil')
   const [axeIndex, setAxeIndex] = useState(0)

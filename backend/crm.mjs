@@ -184,12 +184,6 @@ function eachDay(from, to, limit = 400) {
   while (d <= end && out.length < limit) { out.push(d.toISOString().slice(0, 10)); d = new Date(d.getTime() + 86400000) }
   return out
 }
-function csvEscape(v) {
-  const s = v === null || v === undefined ? '' : String(v)
-  // Neutralise les formules tableur (injection CSV).
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
-  return /[",;\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-}
 
 /* ------------------------------------------------------------------ */
 /* Module                                                              */
@@ -490,6 +484,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   const SALES_STAGES = ['scheduled', 'completed', 'follow_up', 'negotiation', 'won', 'lost', 'cancelled']
   const SALES_STAGE_LABELS = { scheduled: 'Planifié', completed: 'Réalisé', follow_up: 'Relance à prévoir', negotiation: 'Négociation', won: 'Gagné', lost: 'Perdu', cancelled: 'Annulé' }
   const MET_STAGES = new Set(['completed', 'follow_up', 'negotiation', 'won', 'lost'])
+  const awaitingReportOf = (a) => stageOf(a) === 'scheduled' && BLOCKING_APPOINTMENT(a) && meetingHappened(a) && (Boolean(a.meetingStartedAt) || a.date < casablancaDay() || a.end <= casablancaTime())
   const stageOf = (a) => (SALES_STAGES.includes(a.salesStage) ? a.salesStage : a.status === 'cancelled' ? 'cancelled' : a.status === 'completed' ? 'completed' : 'scheduled')
   const meetingModeOf = (a) => (a.meetingMode === 'online' || a.meetingMode === 'physical' ? a.meetingMode : /visio|en ligne|online/i.test(a.type || '') ? 'online' : 'physical')
   /** Nom de l'entreprise et personne de contact, à partir des champs réels du contact CRM. */
@@ -514,7 +509,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       followUpAt: a.followUpAt || null, lostReason: a.lostReason || '', meetingStartedAt: a.meetingStartedAt || null, rescheduleRequest: a.rescheduleRequest || null,
       convertedRegistrationId: a.convertedRegistrationId || null,
       actualEnd: a.actualEnd || null, finishedAt: a.finishedAt || null, proposal: a.proposal || null,
-      awaitingReport: stageOf(a) === 'scheduled' && BLOCKING_APPOINTMENT(a) && meetingHappened(a) && (Boolean(a.meetingStartedAt) || a.date < casablancaDay() || a.end <= casablancaTime()),
+      awaitingReport: awaitingReportOf(a),
     }
     if (withHistory) {
       out.history = (a.history || []).map(({ at, byName, action }) => ({ at, byName, action }))
@@ -546,7 +541,6 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     while (next <= now) next.setMonth(next.getMonth() + 1)
     return next.toISOString()
   }
-  const REG_STATUS_LABELS = { demande_recue: 'En attente de validation', validee: 'Validé', active: 'Actif', refusee: 'Refusé' }
   function clientOut(reg, detail = false) {
     const org = reg.orgId ? db.orgs.find((o) => o.id === reg.orgId) : null
     const subs = subscriptionsOf(reg.orgId)
@@ -2303,5 +2297,30 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     if (!z.shape && !(z.cities || []).length && !(z.regions || []).length) throw httpError(400, 'définissez une zone sur la carte, ou au moins une ville ou une région')
   }
 
-  return { handle, isCrmUser, permissionsOf, runCallbackReminders }
+  /**
+   * Activité réelle d'un membre sur une période (dates AAAA-MM-JJ incluses), pour le suivi de l'équipe par les Account Managers.
+   * Agent CRM : appels, contacts joints, rendez-vous pris. Commercial terrain : rencontres, deals, comptes rendus en attente.
+   */
+  function workActivity(userId, from, to) {
+    const inRange = (day) => Boolean(day) && (!from || day >= from) && (!to || day <= to)
+    const calls = db.crmCalls.filter((c) => c.agentId === userId && inRange(String(c.at || '').slice(0, 10)))
+    const booked = db.crmAppointments.filter((a) => (a.createdBy === userId || a.agentId === userId) && inRange(String(a.createdAt || '').slice(0, 10)) && a.status !== 'cancelled')
+    const field = db.crmAppointments.filter((a) => a.commercialId === userId)
+    const fieldInRange = field.filter((a) => inRange(a.date) && BLOCKING_APPOINTMENT(a))
+    const stages = fieldInRange.map(stageOf)
+    const today = casablancaDay()
+    return {
+      crm: { calls: calls.length, reached: calls.filter((c) => REACHED_CALL_STATUSES.has(c.status)).length, appointmentsBooked: booked.length, lastCallAt: calls.reduce((m, c) => (c.at > m ? c.at : m), '') || null },
+      sales: {
+        meetings: fieldInRange.length,
+        meetingsDone: stages.filter((st) => ['completed', 'follow_up', 'negotiation', 'won', 'lost'].includes(st)).length,
+        won: stages.filter((st) => st === 'won').length,
+        lost: stages.filter((st) => st === 'lost').length,
+        pendingReports: field.filter(awaitingReportOf).length,
+        upcoming: field.filter((a) => a.date >= today && stageOf(a) === 'scheduled' && BLOCKING_APPOINTMENT(a) && !awaitingReportOf(a)).length,
+      },
+    }
+  }
+
+  return { handle, isCrmUser, permissionsOf, runCallbackReminders, workActivity }
 }

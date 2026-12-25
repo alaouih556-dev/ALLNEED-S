@@ -37,5 +37,7 @@ try{
  x=await req('/api/needs',{cookie:ownerCookie});assert(x.r.status===403&&x.data.code==='ACCESS_DISABLED','module enforced server side')
  x=await req(`/api/admin/orgs/${orgId}/access`,{method:'PATCH',cookie:adminCookie,body:{active:false}});assert(x.r.status===200,'org disable')
  x=await req('/api/auth/login',{method:'POST',body:{email:'owner@riad.test',password:'OwnerPassword!2026'}});assert(x.r.status===403&&x.data.code==='ACCOUNT_DISABLED','disabled org cannot login')
+ const spam=[];for(let i=0;i<6;i++){x=await req('/api/registrations',{method:'POST',body:{orgName:`Spam ${i}`,name:'S',email:`spam${i}@x.test`,sector:'sante',appointmentDate:'2026-12-20',appointmentSlot:'10:00'}});spam.push(x.r.status)}
+ assert(spam.includes(429)&&spam.lastIndexOf(429)===spam.length-1,`registration flood limited (${spam.join(',')})`)
  console.log('OK backend: inscription -> validation -> mot de passe -> équipe -> concierge -> SaaS/modules -> désactivation')
 } finally { child.kill('SIGTERM'); rmSync(dir,{recursive:true,force:true}) }

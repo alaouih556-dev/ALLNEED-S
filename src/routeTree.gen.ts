@@ -41,11 +41,13 @@ import { Route as AccountManagerBesoinsRouteImport } from './routes/account-mana
 import { Route as AccountManagerDiagnosticSanteRouteImport } from './routes/account-manager/diagnostic-sante'
 import { Route as AccountManagerDiagnosticsRouteImport } from './routes/account-manager/diagnostics'
 import { Route as AccountManagerDocumentsRouteImport } from './routes/account-manager/documents'
+import { Route as AccountManagerEquipeRouteImport } from './routes/account-manager/equipe'
 import { Route as AccountManagerMessagesRouteImport } from './routes/account-manager/messages'
 import { Route as AccountManagerMissionsRouteImport } from './routes/account-manager/missions'
 import { Route as AccountManagerPrestatairesRouteImport } from './routes/account-manager/prestataires'
 import { Route as AccountManagerRendezVousRouteImport } from './routes/account-manager/rendez-vous'
 import { Route as AccountManagerSuiviCommercialRouteImport } from './routes/account-manager/suivi-commercial'
+import { Route as AccountManagerTachesRouteImport } from './routes/account-manager/taches'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAbonnementsRouteImport } from './routes/admin/abonnements'
 import { Route as AdminAccountManagersRouteImport } from './routes/admin/account-managers'
@@ -83,6 +85,7 @@ import { Route as CommercialClientsRouteImport } from './routes/commercial/clien
 import { Route as CommercialDisponibilitesRouteImport } from './routes/commercial/disponibilites'
 import { Route as CommercialPerformanceRouteImport } from './routes/commercial/performance'
 import { Route as CommercialPresentationSaasRouteImport } from './routes/commercial/presentation-saas'
+import { Route as CommercialTachesRouteImport } from './routes/commercial/taches'
 import { Route as CrmIndexRouteImport } from './routes/crm/index'
 import { Route as CrmAppelsRouteImport } from './routes/crm/appels'
 import { Route as CrmCarteRouteImport } from './routes/crm/carte'
@@ -90,6 +93,7 @@ import { Route as CrmNotificationsRouteImport } from './routes/crm/notifications
 import { Route as CrmRapportsRouteImport } from './routes/crm/rapports'
 import { Route as CrmReglagesRouteImport } from './routes/crm/reglages'
 import { Route as CrmRendezVousRouteImport } from './routes/crm/rendez-vous'
+import { Route as CrmTachesRouteImport } from './routes/crm/taches'
 import { Route as CrmUtilisateursRouteImport } from './routes/crm/utilisateurs'
 import { Route as DeveloppeurIndexRouteImport } from './routes/developpeur/index'
 import { Route as EntrepriseSlugRouteImport } from './routes/entreprise/$slug'
@@ -311,6 +315,11 @@ const AccountManagerDocumentsRoute = AccountManagerDocumentsRouteImport.update({
   path: '/documents',
   getParentRoute: () => AccountManagerRoute,
 } as any)
+const AccountManagerEquipeRoute = AccountManagerEquipeRouteImport.update({
+  id: '/equipe',
+  path: '/equipe',
+  getParentRoute: () => AccountManagerRoute,
+} as any)
 const AccountManagerMessagesRoute = AccountManagerMessagesRouteImport.update({
   id: '/messages',
   path: '/messages',
@@ -339,6 +348,11 @@ const AccountManagerSuiviCommercialRoute =
     path: '/suivi-commercial',
     getParentRoute: () => AccountManagerRoute,
   } as any)
+const AccountManagerTachesRoute = AccountManagerTachesRouteImport.update({
+  id: '/taches',
+  path: '/taches',
+  getParentRoute: () => AccountManagerRoute,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -526,6 +540,11 @@ const CommercialPresentationSaasRoute =
     path: '/presentation-saas',
     getParentRoute: () => CommercialRoute,
   } as any)
+const CommercialTachesRoute = CommercialTachesRouteImport.update({
+  id: '/taches',
+  path: '/taches',
+  getParentRoute: () => CommercialRoute,
+} as any)
 const CrmIndexRoute = CrmIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -559,6 +578,11 @@ const CrmReglagesRoute = CrmReglagesRouteImport.update({
 const CrmRendezVousRoute = CrmRendezVousRouteImport.update({
   id: '/rendez-vous',
   path: '/rendez-vous',
+  getParentRoute: () => CrmRoute,
+} as any)
+const CrmTachesRoute = CrmTachesRouteImport.update({
+  id: '/taches',
+  path: '/taches',
   getParentRoute: () => CrmRoute,
 } as any)
 const CrmUtilisateursRoute = CrmUtilisateursRouteImport.update({
@@ -899,11 +923,13 @@ export interface FileRoutesByFullPath {
   '/account-manager/diagnostic-sante': typeof AccountManagerDiagnosticSanteRoute
   '/account-manager/diagnostics': typeof AccountManagerDiagnosticsRouteWithChildren
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
+  '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
   '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
+  '/account-manager/taches': typeof AccountManagerTachesRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
@@ -938,12 +964,14 @@ export interface FileRoutesByFullPath {
   '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
   '/commercial/performance': typeof CommercialPerformanceRoute
   '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
+  '/commercial/taches': typeof CommercialTachesRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
   '/crm/rapports': typeof CrmRapportsRoute
   '/crm/reglages': typeof CrmReglagesRoute
   '/crm/rendez-vous': typeof CrmRendezVousRoute
+  '/crm/taches': typeof CrmTachesRoute
   '/crm/utilisateurs': typeof CrmUtilisateursRoute
   '/entreprise/$slug': typeof EntrepriseSlugRoute
   '/expert/agenda': typeof ExpertAgendaRoute
@@ -1029,11 +1057,13 @@ export interface FileRoutesByTo {
   '/account-manager/besoins': typeof AccountManagerBesoinsRoute
   '/account-manager/diagnostic-sante': typeof AccountManagerDiagnosticSanteRoute
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
+  '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
   '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
+  '/account-manager/taches': typeof AccountManagerTachesRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
@@ -1068,12 +1098,14 @@ export interface FileRoutesByTo {
   '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
   '/commercial/performance': typeof CommercialPerformanceRoute
   '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
+  '/commercial/taches': typeof CommercialTachesRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
   '/crm/rapports': typeof CrmRapportsRoute
   '/crm/reglages': typeof CrmReglagesRoute
   '/crm/rendez-vous': typeof CrmRendezVousRoute
+  '/crm/taches': typeof CrmTachesRoute
   '/crm/utilisateurs': typeof CrmUtilisateursRoute
   '/entreprise/$slug': typeof EntrepriseSlugRoute
   '/expert/agenda': typeof ExpertAgendaRoute
@@ -1172,11 +1204,13 @@ export interface FileRoutesById {
   '/account-manager/diagnostic-sante': typeof AccountManagerDiagnosticSanteRoute
   '/account-manager/diagnostics': typeof AccountManagerDiagnosticsRouteWithChildren
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
+  '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
   '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
+  '/account-manager/taches': typeof AccountManagerTachesRoute
   '/admin/abonnements': typeof AdminAbonnementsRoute
   '/admin/account-managers': typeof AdminAccountManagersRoute
   '/admin/diagnostics-auto': typeof AdminDiagnosticsAutoRoute
@@ -1211,12 +1245,14 @@ export interface FileRoutesById {
   '/commercial/disponibilites': typeof CommercialDisponibilitesRoute
   '/commercial/performance': typeof CommercialPerformanceRoute
   '/commercial/presentation-saas': typeof CommercialPresentationSaasRoute
+  '/commercial/taches': typeof CommercialTachesRoute
   '/crm/appels': typeof CrmAppelsRoute
   '/crm/carte': typeof CrmCarteRoute
   '/crm/notifications': typeof CrmNotificationsRoute
   '/crm/rapports': typeof CrmRapportsRoute
   '/crm/reglages': typeof CrmReglagesRoute
   '/crm/rendez-vous': typeof CrmRendezVousRoute
+  '/crm/taches': typeof CrmTachesRoute
   '/crm/utilisateurs': typeof CrmUtilisateursRoute
   '/entreprise/$slug': typeof EntrepriseSlugRoute
   '/expert/agenda': typeof ExpertAgendaRoute
@@ -1316,11 +1352,13 @@ export interface FileRouteTypes {
     | '/account-manager/diagnostic-sante'
     | '/account-manager/diagnostics'
     | '/account-manager/documents'
+    | '/account-manager/equipe'
     | '/account-manager/messages'
     | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
+    | '/account-manager/taches'
     | '/admin/abonnements'
     | '/admin/account-managers'
     | '/admin/diagnostics-auto'
@@ -1355,12 +1393,14 @@ export interface FileRouteTypes {
     | '/commercial/disponibilites'
     | '/commercial/performance'
     | '/commercial/presentation-saas'
+    | '/commercial/taches'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
     | '/crm/rapports'
     | '/crm/reglages'
     | '/crm/rendez-vous'
+    | '/crm/taches'
     | '/crm/utilisateurs'
     | '/entreprise/$slug'
     | '/expert/agenda'
@@ -1446,11 +1486,13 @@ export interface FileRouteTypes {
     | '/account-manager/besoins'
     | '/account-manager/diagnostic-sante'
     | '/account-manager/documents'
+    | '/account-manager/equipe'
     | '/account-manager/messages'
     | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
+    | '/account-manager/taches'
     | '/admin/abonnements'
     | '/admin/account-managers'
     | '/admin/diagnostics-auto'
@@ -1485,12 +1527,14 @@ export interface FileRouteTypes {
     | '/commercial/disponibilites'
     | '/commercial/performance'
     | '/commercial/presentation-saas'
+    | '/commercial/taches'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
     | '/crm/rapports'
     | '/crm/reglages'
     | '/crm/rendez-vous'
+    | '/crm/taches'
     | '/crm/utilisateurs'
     | '/entreprise/$slug'
     | '/expert/agenda'
@@ -1588,11 +1632,13 @@ export interface FileRouteTypes {
     | '/account-manager/diagnostic-sante'
     | '/account-manager/diagnostics'
     | '/account-manager/documents'
+    | '/account-manager/equipe'
     | '/account-manager/messages'
     | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
+    | '/account-manager/taches'
     | '/admin/abonnements'
     | '/admin/account-managers'
     | '/admin/diagnostics-auto'
@@ -1627,12 +1673,14 @@ export interface FileRouteTypes {
     | '/commercial/disponibilites'
     | '/commercial/performance'
     | '/commercial/presentation-saas'
+    | '/commercial/taches'
     | '/crm/appels'
     | '/crm/carte'
     | '/crm/notifications'
     | '/crm/rapports'
     | '/crm/reglages'
     | '/crm/rendez-vous'
+    | '/crm/taches'
     | '/crm/utilisateurs'
     | '/entreprise/$slug'
     | '/expert/agenda'
@@ -1947,6 +1995,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountManagerDocumentsRouteImport
       parentRoute: typeof AccountManagerRoute
     }
+    '/account-manager/equipe': {
+      id: '/account-manager/equipe'
+      path: '/equipe'
+      fullPath: '/account-manager/equipe'
+      preLoaderRoute: typeof AccountManagerEquipeRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
     '/account-manager/messages': {
       id: '/account-manager/messages'
       path: '/messages'
@@ -1980,6 +2035,13 @@ declare module '@tanstack/react-router' {
       path: '/suivi-commercial'
       fullPath: '/account-manager/suivi-commercial'
       preLoaderRoute: typeof AccountManagerSuiviCommercialRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
+    '/account-manager/taches': {
+      id: '/account-manager/taches'
+      path: '/taches'
+      fullPath: '/account-manager/taches'
+      preLoaderRoute: typeof AccountManagerTachesRouteImport
       parentRoute: typeof AccountManagerRoute
     }
     '/admin/': {
@@ -2241,6 +2303,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CommercialPresentationSaasRouteImport
       parentRoute: typeof CommercialRoute
     }
+    '/commercial/taches': {
+      id: '/commercial/taches'
+      path: '/taches'
+      fullPath: '/commercial/taches'
+      preLoaderRoute: typeof CommercialTachesRouteImport
+      parentRoute: typeof CommercialRoute
+    }
     '/crm/': {
       id: '/crm/'
       path: '/'
@@ -2288,6 +2357,13 @@ declare module '@tanstack/react-router' {
       path: '/rendez-vous'
       fullPath: '/crm/rendez-vous'
       preLoaderRoute: typeof CrmRendezVousRouteImport
+      parentRoute: typeof CrmRoute
+    }
+    '/crm/taches': {
+      id: '/crm/taches'
+      path: '/taches'
+      fullPath: '/crm/taches'
+      preLoaderRoute: typeof CrmTachesRouteImport
       parentRoute: typeof CrmRoute
     }
     '/crm/utilisateurs': {
@@ -2760,11 +2836,13 @@ interface AccountManagerRouteChildren {
   AccountManagerDiagnosticSanteRoute: typeof AccountManagerDiagnosticSanteRoute
   AccountManagerDiagnosticsRoute: typeof AccountManagerDiagnosticsRouteWithChildren
   AccountManagerDocumentsRoute: typeof AccountManagerDocumentsRoute
+  AccountManagerEquipeRoute: typeof AccountManagerEquipeRoute
   AccountManagerMessagesRoute: typeof AccountManagerMessagesRoute
   AccountManagerMissionsRoute: typeof AccountManagerMissionsRoute
   AccountManagerPrestatairesRoute: typeof AccountManagerPrestatairesRoute
   AccountManagerRendezVousRoute: typeof AccountManagerRendezVousRoute
   AccountManagerSuiviCommercialRoute: typeof AccountManagerSuiviCommercialRoute
+  AccountManagerTachesRoute: typeof AccountManagerTachesRoute
   AccountManagerIndexRoute: typeof AccountManagerIndexRoute
   AccountManagerEntreprisesIdRoute: typeof AccountManagerEntreprisesIdRoute
   AccountManagerEntreprisesNouvelleRoute: typeof AccountManagerEntreprisesNouvelleRoute
@@ -2776,11 +2854,13 @@ const AccountManagerRouteChildren: AccountManagerRouteChildren = {
   AccountManagerDiagnosticSanteRoute: AccountManagerDiagnosticSanteRoute,
   AccountManagerDiagnosticsRoute: AccountManagerDiagnosticsRouteWithChildren,
   AccountManagerDocumentsRoute: AccountManagerDocumentsRoute,
+  AccountManagerEquipeRoute: AccountManagerEquipeRoute,
   AccountManagerMessagesRoute: AccountManagerMessagesRoute,
   AccountManagerMissionsRoute: AccountManagerMissionsRoute,
   AccountManagerPrestatairesRoute: AccountManagerPrestatairesRoute,
   AccountManagerRendezVousRoute: AccountManagerRendezVousRoute,
   AccountManagerSuiviCommercialRoute: AccountManagerSuiviCommercialRoute,
+  AccountManagerTachesRoute: AccountManagerTachesRoute,
   AccountManagerIndexRoute: AccountManagerIndexRoute,
   AccountManagerEntreprisesIdRoute: AccountManagerEntreprisesIdRoute,
   AccountManagerEntreprisesNouvelleRoute:
@@ -2907,6 +2987,7 @@ interface CommercialRouteChildren {
   CommercialDisponibilitesRoute: typeof CommercialDisponibilitesRoute
   CommercialPerformanceRoute: typeof CommercialPerformanceRoute
   CommercialPresentationSaasRoute: typeof CommercialPresentationSaasRoute
+  CommercialTachesRoute: typeof CommercialTachesRoute
   CommercialIndexRoute: typeof CommercialIndexRoute
   CommercialRendezVousIdRoute: typeof CommercialRendezVousIdRoute
   CommercialRendezVousIndexRoute: typeof CommercialRendezVousIndexRoute
@@ -2917,6 +2998,7 @@ const CommercialRouteChildren: CommercialRouteChildren = {
   CommercialDisponibilitesRoute: CommercialDisponibilitesRoute,
   CommercialPerformanceRoute: CommercialPerformanceRoute,
   CommercialPresentationSaasRoute: CommercialPresentationSaasRoute,
+  CommercialTachesRoute: CommercialTachesRoute,
   CommercialIndexRoute: CommercialIndexRoute,
   CommercialRendezVousIdRoute: CommercialRendezVousIdRoute,
   CommercialRendezVousIndexRoute: CommercialRendezVousIndexRoute,
@@ -2933,6 +3015,7 @@ interface CrmRouteChildren {
   CrmRapportsRoute: typeof CrmRapportsRoute
   CrmReglagesRoute: typeof CrmReglagesRoute
   CrmRendezVousRoute: typeof CrmRendezVousRoute
+  CrmTachesRoute: typeof CrmTachesRoute
   CrmUtilisateursRoute: typeof CrmUtilisateursRoute
   CrmIndexRoute: typeof CrmIndexRoute
   CrmAgentsIdRoute: typeof CrmAgentsIdRoute
@@ -2952,6 +3035,7 @@ const CrmRouteChildren: CrmRouteChildren = {
   CrmRapportsRoute: CrmRapportsRoute,
   CrmReglagesRoute: CrmReglagesRoute,
   CrmRendezVousRoute: CrmRendezVousRoute,
+  CrmTachesRoute: CrmTachesRoute,
   CrmUtilisateursRoute: CrmUtilisateursRoute,
   CrmIndexRoute: CrmIndexRoute,
   CrmAgentsIdRoute: CrmAgentsIdRoute,

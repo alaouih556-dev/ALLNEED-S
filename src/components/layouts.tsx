@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState, type LinkProps } from '@tanstack/react-router'
-import { BarChart3, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Check, Monitor, Moon, Palette, Sun, Home, PanelLeftClose, PanelLeftOpen, Search, Sparkles, ClipboardCheck, ClipboardList, FileText, Gauge, Inbox, LayoutDashboard, LineChart, LogOut, Menu, MessageSquare, Network, Receipt, RefreshCcw, FileSearch, UserRound, UserRoundCog, UsersRound, X, BadgeCheck, Presentation, Contact as ContactIcon, Database, PhoneCall, MapPinned, Megaphone, Settings, Activity, Globe2, Hammer, Plus, CalendarCheck2 } from 'lucide-react'
+import { BarChart3, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Check, Monitor, Moon, Palette, Sun, Home, PanelLeftClose, PanelLeftOpen, Search, Sparkles, ClipboardCheck, ClipboardList, ListTodo, FileText, Gauge, Inbox, LayoutDashboard, LineChart, LogOut, Menu, MessageSquare, Network, Receipt, RefreshCcw, FileSearch, UserRound, UserRoundCog, UsersRound, X, BadgeCheck, Presentation, Contact as ContactIcon, Database, PhoneCall, MapPinned, Megaphone, Settings, Activity, Globe2, Hammer, Plus, CalendarCheck2 } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { canAccessSalesPresentation, useAuth, type AuthUser } from '@/features/auth/AuthContext'
 import { useCrmOptional } from '@/features/crm/core'
@@ -109,6 +109,7 @@ function buildCommercialNav(): NavItem[] {
   return [
     { group: 'Mon activité', label: 'Tableau de bord', to: '/commercial' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Mes rendez-vous', to: '/commercial/rendez-vous' as any, icon: <CalendarCheck2 className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Mes tâches', to: '/commercial/taches' as any, icon: <ListTodo className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Mes clients', to: '/commercial/clients' as any, icon: <Building2 className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Présentation SaaS', to: '/commercial/presentation-saas' as any, icon: <Presentation className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Ma performance', to: '/commercial/performance' as any, icon: <LineChart className="h-4 w-4" /> },
@@ -123,6 +124,8 @@ function buildConciergeNav(): NavItem[] {
     { group: 'Mon travail', label: 'Mes entreprises', to: '/account-manager/entreprises' as any, icon: <Building2 className="h-4 w-4" /> },
     { group: 'Mon travail', label: 'Rendez-vous', to: '/account-manager/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" /> },
     { group: 'Mon travail', label: 'Messages', to: '/account-manager/messages' as any, icon: <MessageSquare className="h-4 w-4" /> },
+    { group: 'Mon équipe', label: 'Progression', to: '/account-manager/equipe' as any, icon: <Activity className="h-4 w-4" /> },
+    { group: 'Mon équipe', label: 'Tâches de l’équipe', to: '/account-manager/taches' as any, icon: <ListTodo className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Diagnostics', to: '/account-manager/diagnostics' as any, icon: <Gauge className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Propositions', to: '/account-manager/suivi-commercial' as any, icon: <BarChart3 className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Missions', to: '/account-manager/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
@@ -205,6 +208,7 @@ function buildCrmNav(perms: string[], isAdmin: boolean, userId?: string, salesAc
     ...(!isAdmin && userId ? [{ group: 'Équipe', label: 'Ma performance', to: `/crm/agents/${userId}` as any, icon: <Activity className="h-4 w-4" />, perm: 'reports.view' }] : []),
     { group: 'Données', label: 'Bases de contacts', to: '/crm/bases' as any, icon: <Database className="h-4 w-4" />, perm: 'contacts.view' },
     { group: 'Données', label: 'Contacts', to: '/crm/contacts' as any, icon: <ContactIcon className="h-4 w-4" />, perm: 'contacts.view' },
+    ...(!isAdmin ? [{ group: 'Activité', label: 'Mes tâches', to: '/crm/taches' as any, icon: <ListTodo className="h-4 w-4" /> }] : []),
     { group: 'Activité', label: 'Appels', to: '/crm/appels' as any, icon: <PhoneCall className="h-4 w-4" />, perm: 'contacts.view' },
     { group: 'Activité', label: 'Rendez-vous', to: '/crm/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" />, perm: 'appointments.view' },
     { group: 'Activité', label: 'Carte géographique', to: '/crm/carte' as any, icon: <MapPinned className="h-4 w-4" />, perm: 'map.view' },

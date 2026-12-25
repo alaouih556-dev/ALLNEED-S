@@ -21,7 +21,7 @@ import {
 } from '@/components/ui'
 import { NEED_FLOW, NEED_STATUS, URGENCY, normalizeNeedStatus } from '@/lib/status'
 import { formatNeedsPrice, type NeedsSubscriptionPayload } from '@/lib/besoins'
-import { longDate, money, relative } from '@/lib/format'
+import { longDate, relative } from '@/lib/format'
 import type { Need } from '@/types'
 
 export const Route = createFileRoute('/app/besoins/')({

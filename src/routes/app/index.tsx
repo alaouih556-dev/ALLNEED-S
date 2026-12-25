@@ -122,7 +122,6 @@ function ClientHome() {
       ['prestataires', '/app/prestataires', 'Prestataires', 'Experts du réseau', <Network size={16} />],
     ] as Array<[AccessModule, string, string, string, ReactNode]>).map(([key, to, label, text, icon]) => ({ key, to, label, text, icon, open: modules[key] || (key === 'missions' && offerActive), lock: 'Activé avec votre offre' })),
   ]
-  const openCount = spaces.filter((s) => s.open).length
 
   const firstName = (user?.firstName || user?.name || '').split(' ')[0] || ''
   const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })

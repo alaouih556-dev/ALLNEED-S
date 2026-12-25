@@ -8,7 +8,8 @@ import net from 'node:net'
 import tls from 'node:tls'
 import { SALES_PRESENTATION } from './sales-presentation.mjs'
 import { createCrm, CRM_COLLECTIONS } from './crm.mjs'
-import { createOrganization, positionOf, isCrmManagerPosition } from './organization.mjs'
+import { createOrganization, positionOf, isCrmManagerPosition, DEPARTMENTS } from './organization.mjs'
+import { createTeamTasks } from './team-tasks.mjs'
 import { resolveSector, sectorLabel } from './sectors.mjs'
 import { createAccounts } from './accounts.mjs'
 import { createStorage } from './storage.mjs'
@@ -695,7 +696,7 @@ function sessionUser(req) {
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-    const user = db.users.find((item) => item.id === data.sub && item.active !== false)
+    const user = db.users.find((item) => item.id === data.sub && item.active !== false && item.status !== 'suspended' && item.status !== 'inactive')
     // Après un changement de mot de passe, les sessions ouvertes avant (autres appareils) ne valent plus.
     if (user?.passwordChangedAt && !(Number(data.iat) >= Date.parse(user.passwordChangedAt))) return null
     return data.exp > Math.floor(Date.now() / 1000) ? user ?? null : null
@@ -898,7 +899,7 @@ const OPERATIONS_ROLES = new Set(['admin', 'concierge'])
 const SALES_ROLE = 'sales'
 const STAFF_INVITATION_KINDS = new Set(['concierge', 'sales', 'crm', 'staff'])
 // Compte `sales` = Commercial terrain : son espace (/api/crm/field) et ses notifications (en plus de /api/me et de la déconnexion).
-const SALES_ALLOWED_API = [/^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/]
+const SALES_ALLOWED_API = [/^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/, /^\/api\/my-tasks(\/|$)/]
 
 /** Présentation commerciale : réservée aux administrateurs. Aucun autre rôle ni aucune permission n'y donne accès. */
 function canAccessSalesPresentation(user) {
@@ -1211,6 +1212,9 @@ function scopedNeeds(user) {
 async function hashPassword(password) { const salt = randomBytes(16).toString('hex'); return `scrypt$${salt}$${(await scrypt(password, salt, 64)).toString('hex')}` }
 const crm = createCrm({ db, saveDb, json, readBody, audit, hashPassword, createInvitation, sendInvitationEmail, pushNotification, notifyAdmins, isCrmManagerPosition, catalog: { saasPrice: SAAS_PRICE, needs: { names: NEEDS_PLAN_NAMES, prices: NEEDS_PLAN_PRICES }, offers: { prices: OFFER_PRICES } } })
 const organization = createOrganization({ db, saveDb, json, readBody, audit, createInvitation, sendInvitationEmail, pushNotification })
+// Tâches données par les Account Managers à l'équipe (commerciaux, agents CRM…) et suivi de la progression.
+const teamTasks = createTeamTasks({ db, saveDb, json, readBody, pushNotification, positionOf, workActivity: (...a) => crm.workActivity(...a),
+  teamLabel: (id) => DEPARTMENTS.flatMap((d) => d.teams).find((t) => t.id === id)?.name || '' })
 const accounts = createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, ownerPermissions: OWNER_PERMISSIONS, moduleKeys: Object.keys(DEFAULT_MODULES), defaultModules: DEFAULT_MODULES })
 const projectAccess = createProjectAccess({ db, accessFailure })
 const projectStorage = createStorage({ supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, localRoot: ROOT })
@@ -1234,9 +1238,22 @@ function loginThrottled(key) {
   return recent.length >= 8
 }
 function markLoginFailure(key) {
-  failures.set(key, [...(failures.get(key) ?? []), Date.now()])
+  const now = Date.now()
+  failures.set(key, [...(failures.get(key) ?? []), now])
+  // Mémoire bornée : les clés sans échec récent sont oubliées.
+  if (failures.size > 5000) for (const [k, v] of failures) if (!v.some((t) => now - t < 15 * 60 * 1000)) failures.delete(k)
 }
 function clearLoginFailures(key) { failures.delete(key) }
+// Demandes d'inscription publiques (sans compte) : 5 par heure et par adresse IP, contre le remplissage automatique.
+const registrationHits = new Map()
+function registrationThrottled(ip) {
+  const now = Date.now()
+  const recent = (registrationHits.get(ip) ?? []).filter((time) => now - time < 60 * 60 * 1000)
+  if (recent.length >= 5) { registrationHits.set(ip, recent); return true }
+  registrationHits.set(ip, [...recent, now])
+  if (registrationHits.size > 5000) for (const [k, v] of registrationHits) if (!v.some((t) => now - t < 60 * 60 * 1000)) registrationHits.delete(k)
+  return false
+}
 
 /** Remet les données au format courant, après chaque lecture. */
 function prepareDb() {
@@ -1328,6 +1345,7 @@ async function routeRequest(req, res) {
 
     if (req.method === 'POST' && url.pathname === '/api/registrations') {
       if (!requireSameOrigin(req, res)) return
+      if (registrationThrottled(clientIp(req))) return json(res, 429, { error: 'trop de demandes depuis cette connexion, réessayez dans une heure' }, cors)
       const body = await readBody(req)
       const email = allowedText(body.email, 200, 'e-mail').toLowerCase()
       if (!email.includes('@')) return json(res, 400, { error: 'e-mail invalide' }, cors)
@@ -1516,7 +1534,7 @@ async function routeRequest(req, res) {
     res.setHeader('set-cookie', cookie(issueSession(user), SESSION_TTL_SECONDS))
     // Un compte commercial n'accède qu'à la présentation : tout le reste est refusé côté serveur.
     // Studio et sites web : ouverts ici, puis filtrés rôle par rôle dans leurs propres modules.
-    const isOrgApi = url.pathname.startsWith('/api/org/') || url.pathname.startsWith('/api/notifications') || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
+    const isOrgApi = url.pathname.startsWith('/api/org/') || url.pathname.startsWith('/api/notifications') || /^\/api\/my-tasks(\/|$)/.test(url.pathname) || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
     if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à l’espace commercial' }, cors)
     // Un agent CRM n'accède qu'aux routes du CRM, filtrées par ses permissions et son périmètre.
     // Agent CRM (rôle « crm ») : uniquement les routes du CRM, filtrées par ses permissions et son périmètre.
@@ -1527,6 +1545,7 @@ async function routeRequest(req, res) {
     if (await magnific.handle(req, res, url, user, cors)) return
     if (await accounts.handle(req, res, url, user, cors)) return
     if (await organization.handle(req, res, url, user, cors)) return
+    if (await teamTasks.handle(req, res, url, user, cors)) return
     if (await crm.handle(req, res, url, user, cors)) return
 
     if (req.method === 'GET' && url.pathname === '/api/sales/presentation') {

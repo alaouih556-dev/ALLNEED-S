@@ -14,3 +14,9 @@ test-accounts.local.md
 
 # Données locales (comptes, empreintes de mot de passe)
 backend/data/*
+
+# Ancienne copie de la base (comptes, empreintes de mot de passe, journal) : jamais dans Git
+backend/data-old-backup/
+
+# Cache de compilation TypeScript
+*.tsbuildinfo

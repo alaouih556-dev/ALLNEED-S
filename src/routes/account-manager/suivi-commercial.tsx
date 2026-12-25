@@ -3,7 +3,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, CircleHelp, CircleSlash, ShoppingBag } from 'lucide-react'
 import { ConciergeGuard, ConciergeHeading, OrgIdentity, ScopedEmpty } from '@/features/account-manager/ScopedSection'
 import { conciergeScope, useDemo, type CommercialOpportunity } from '@/store/store'
-import { PLANS, SECTOR_LABEL } from '@/data/catalog'
+import { PLANS } from '@/data/catalog'
 import { Badge, Button, Card, Select } from '@/components/ui'
 import type { MissionOffer } from '@/types'
 
@@ -59,6 +59,6 @@ function ConciergeCommercial() {
       </Card>
     })}{!visible.length ? <ScopedEmpty icon={<ShoppingBag size={20}/>} title="Aucune opportunité pour le moment" description="Une piste apparaît quand une entreprise de votre portefeuille a une restitution publiée."/> : null}</div>
 
-    <details className="commercial-existing-opportunities"><summary>Historique des pistes commerciales <span>{opportunities.length} piste{opportunities.length === 1 ? '' : 's'} enregistrée{opportunities.length === 1 ? '' : 's'}</span></summary><div>{opportunities.map((item) => <article key={item.id}><div><OrgIdentity orgId={item.orgId}/><strong>{item.offerName} · {item.offerCode}</strong><small>{item.signal} · créée le {new Date(item.createdAt).toLocaleDateString('fr-FR')}</small></div><Badge tone={item.status === 'acceptee' ? 'success' : item.status === 'refusee' ? 'neutral' : 'brand'}>{statusLabels[item.status]}</Badge></article>)}{!opportunities.length ? <p>Aucune proposition n’a encore été enregistrée. Les pistes doivent d’abord être reliées à un diagnostic publié.</p> : null}</div></details>
+    <details className="commercial-existing-opportunities"><summary>Historique des pistes commerciales <span>{`${opportunities.length} ${opportunities.length === 1 ? 'piste enregistrée' : 'pistes enregistrées'}`}</span></summary><div>{opportunities.map((item) => <article key={item.id}><div><OrgIdentity orgId={item.orgId}/><strong>{item.offerName} · {item.offerCode}</strong><small>{item.signal} · créée le {new Date(item.createdAt).toLocaleDateString('fr-FR')}</small></div><Badge tone={item.status === 'acceptee' ? 'success' : item.status === 'refusee' ? 'neutral' : 'brand'}>{statusLabels[item.status]}</Badge></article>)}{!opportunities.length ? <p>Aucune proposition n’a encore été enregistrée. Les pistes doivent d’abord être reliées à un diagnostic publié.</p> : null}</div></details>
   </div></ConciergeGuard>
 }

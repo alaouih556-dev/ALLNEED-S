@@ -35,14 +35,6 @@ type Payload = {
   collections: Record<string, Item[]>
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  demande_recue: 'Demande reçue',
-  en_attente_affectation: 'En attente d’affectation',
-  concierge_affecte: 'Account Manager affecté',
-  en_attente_activation: 'En attente d’activation',
-  actif: 'Compte actif',
-}
-
 /** Libellés simples des statuts courants ; sinon le statut tel quel. */
 const ITEM_STATUS: Record<string, string> = {
   brouillon: 'Brouillon', draft: 'Brouillon', nouveau: 'Nouveau', ouvert: 'Ouvert', en_cours: 'En cours', valide: 'Validé', termine: 'Terminé', terminee: 'Terminée',
@@ -72,9 +64,10 @@ function ConciergeCompanyDetail() {
   useEffect(() => { void load() }, [load])
 
   async function act(action: 'call' | 'validate-slot') {
+    if (!data?.registration) return
     setBusy(action); setError(''); setInfo('')
     try {
-      const r = await fetch(`/api/account-manager/registrations/${encodeURIComponent(id)}/${action}`, { method: 'POST', credentials: 'same-origin' })
+      const r = await fetch(`/api/account-manager/registrations/${encodeURIComponent(data.registration.id)}/${action}`, { method: 'POST', credentials: 'same-origin' })
       const b = await r.json()
       if (!r.ok) throw new Error(b.error || 'Action impossible')
       setInfo(action === 'call' ? 'C’est noté : l’appel est enregistré.' : 'Rendez-vous confirmé. Le client a été prévenu.')

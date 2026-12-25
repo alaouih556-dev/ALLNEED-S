@@ -4,9 +4,7 @@ import { Paperclip, Send, Sparkles } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { PageHeader } from '@/components/layouts'
 import { Avatar, Badge, Button, Card, CardBody, EmptyState, Field, Textarea } from '@/components/ui'
-import { initials } from '@/lib/utils'
 import { dateTime, relative } from '@/lib/format'
-import type { MessageAuthor } from '@/types'
 
 export const Route = createFileRoute('/app/messages')({
   component: MessagesPage,

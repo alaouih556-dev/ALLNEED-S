@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Check, CheckCircle2, Loader2, Send } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Loader2, Send } from 'lucide-react'
 import { Alert, Badge, Button, Card, Progress } from '@/components/ui'
 import { PACKS, type SectorKey } from '@/features/health360/packs'
 import { readDiagnosticDraft, answeredDraftQuestions, type DiagnosticDraft } from '@/lib/diagnostic-draft'

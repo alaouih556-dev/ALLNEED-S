@@ -3048,7 +3048,7 @@ ol.am-where-steps{margin:0;padding:0;list-style:none}
 .an-side-user-link{display:flex;min-width:0;flex:1;align-items:center;gap:10px;border-radius:10px;color:inherit;text-decoration:none}
 .an-side-user-link:hover b{text-decoration:underline;text-underline-offset:3px}
 .an-side-user-link:focus-visible{outline:2px solid var(--an-accent,#7a1f3d);outline-offset:3px}
-.mp{max-width:1120px}
+.mp{max-width:1120px;margin-inline:auto}
 .mp-grid{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .mp-grid>.mp-card:first-child{grid-column:1/-1}
 .mp-card{border:1px solid var(--an-line,#e5e7eb);border-radius:20px;background:var(--an-surface,#fff);padding:22px;box-shadow:0 1px 2px rgba(15,23,42,.04)}

@@ -6,7 +6,6 @@ import { LoadingRows } from '@/components/admin-kit'
 import { ConciergeHeading } from '@/features/account-manager/ScopedSection'
 import { useSubmittedDiagnostics } from '@/features/parcours/useDiagnosticRecord'
 import { PACKS, type SectorKey } from '@/features/health360/packs'
-import { diagnosticStaffStatusLabel } from '@/lib/diagnostic-status'
 import { Alert, Badge } from '@/components/ui'
 
 export const Route = createFileRoute('/account-manager/diagnostics/')({ component: ConciergeDiagnostics })

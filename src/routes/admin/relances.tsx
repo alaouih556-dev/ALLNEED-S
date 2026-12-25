@@ -54,4 +54,3 @@ function AdminRelances() {
   </>
 }
 
-function StatCard({label,value,hint}:{label:string;value:number;hint:string}){return <div className="rounded-xl border border-ink-100 bg-white p-4"><p className="text-[0.7rem] font-semibold uppercase tracking-wider text-ink-500">{label}</p><p className="mt-2 font-display text-3xl leading-none text-ink-950">{value}</p><p className="mt-2 text-xs text-ink-500">{hint}</p></div>}

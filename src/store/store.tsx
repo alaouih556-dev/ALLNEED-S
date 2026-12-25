@@ -2,7 +2,6 @@
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useReducer,
   type ReactNode,
@@ -14,12 +13,6 @@ import {
   LEADS,
   MEETINGS,
   MESSAGES,
-  MISSIONS,
-  NEEDS,
-  NOTIFICATIONS,
-  ORGS,
-  PROVIDERS,
-  QUOTES,
   SUBSCRIPTION,
   THREADS,
   DOCUMENTS,
@@ -209,12 +202,6 @@ const initialState: DemoState = {
   bookings: [],
   toasts: [],
   now: new Date().toISOString(),
-}
-
-function d2(offsetDays: number) {
-  const base = new Date(DEMO_NOW)
-  base.setDate(base.getDate() + offsetDays)
-  return base.toISOString()
 }
 
 function uid(prefix: string) {

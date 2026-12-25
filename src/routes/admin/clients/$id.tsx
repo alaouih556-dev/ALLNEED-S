@@ -1,5 +1,5 @@
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
-import { ArrowLeft, Building2, Mail, Phone, UserCheck } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, UserCheck } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { PageHeader } from '@/components/layouts'
 import {
@@ -15,10 +15,10 @@ import {
   Progress,
   Stat,
 } from '@/components/ui'
-import { DELIVERABLE_STATUS, LEAD_STAGE, MISSION_STATUS, NEED_STATUS } from '@/lib/status'
+import { LEAD_STAGE, MISSION_STATUS, NEED_STATUS } from '@/lib/status'
 import { SECTOR_LABEL } from '@/data/catalog'
 import { dateTime, longDate, money, relative } from '@/lib/format'
-import { byId, percentage } from '@/lib/utils'
+import { byId } from '@/lib/utils'
 import { DEMO_NOW } from '@/data/demo'
 import { AdminClientAccess } from '@/components/AdminClientAccess'
 

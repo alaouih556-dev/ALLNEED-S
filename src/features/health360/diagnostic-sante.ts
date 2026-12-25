@@ -56,10 +56,6 @@ export const SANTE_AXES: SanteAxe[] = [
 
 const NIVEAUX = (labels: [string, string, string, string, string]): string[] => labels
 
-function axeOf(id: string): number {
-  return Number(id[0])
-}
-
 export const SANTE_QUESTIONS: SanteQuestion[] = [
   /* --------------------- AXE 1 — Patients et développement --------------------- */
   {
