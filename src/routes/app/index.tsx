@@ -6,7 +6,7 @@ import {
   Building2,
   CalendarDays,
   Check,
-  ClipboardCheck,
+  Clock3,
   FileSearch,
   FileText,
   Hand,
@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Network,
   Receipt,
+  RefreshCcw,
   Sparkles,
   UserRound,
   UsersRound,
@@ -27,13 +28,10 @@ import { HeroLogo } from '@/components/HeroLogo'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useDemo } from '@/store/store'
 import { useOrgContext } from '@/features/parcours/useOrgContext'
-import { useDiagnosticStatus } from '@/features/diagnostic/useDiagnosticStatus'
-import { isDiagnosticSubmitted } from '@/lib/diagnostic-status'
-import { readDiagnosticDraft } from '@/lib/diagnostic-draft'
-import { toSector } from '@/lib/parcours'
+import { MEETING_FORMAT, MEETING_STATUS, dayLong } from '@/features/journey/core'
+import { useJourney } from '@/features/journey/useJourney'
 import { clientModules, type AccessModule } from '@/lib/access'
 import { getSectorLabel, isDiagnosticPending } from '@/lib/sectors'
-import type { SectorKey } from '@/features/health360/packs'
 import { longDate } from '@/lib/format'
 
 export const Route = createFileRoute('/app/')({
@@ -47,7 +45,7 @@ type Notification = { id: string; title: string; message?: string; readAt?: stri
 /** Les 4 étapes, dites simplement. Le compte créé est toujours fait : on ne le montre plus. */
 const JOURNEY = [
   { key: 'diagnostic', label: 'Questionnaire', you: 'Vous répondez aux questions.' },
-  { key: 'analyse', label: 'Analyse', you: 'ALLNEEDS lit vos réponses.' },
+  { key: 'analyse', label: 'Analyse', you: 'Votre commercial approfondit vos réponses avec vous.' },
   { key: 'rapport', label: 'Votre rapport', you: 'Vous découvrez vos priorités.' },
   { key: 'accompagnement', label: 'Accompagnement', you: 'On travaille ensemble.' },
 ] as const
@@ -65,9 +63,9 @@ function ClientHome() {
   const user = auth.user
   const org = user?.organization ?? null
   const modules = clientModules(org)
-  const { info, loading } = useDiagnosticStatus(effectiveOrgId)
-  const submitted = isDiagnosticSubmitted(info)
-  const published = Boolean(info.restitutionPublished && info.publishedAt)
+  const { journey, access, loading } = useJourney()
+  const submitted = access.diagnosticCompleted
+  const published = access.report
 
   const [offer, setOffer] = useState<Offer>(null)
   const [notifications, setNotifications] = useState<Notification[] | null>(null)
@@ -86,31 +84,28 @@ function ClientHome() {
     return () => { cancelled = true }
   }, [auth.status, user?.id])
 
-  const sectorKey = toSector(org?.sector ?? sector) as SectorKey | null
-  const draft = sectorKey ? readDiagnosticDraft(sectorKey) : null
-  const started = Boolean(draft?.started && draft.answered > 0)
-  const questionsDone = Boolean(draft?.total && draft.completed === draft.total)
-  const offerActive = Boolean(offer?.status && ['actif', 'acceptee'].includes(offer.status))
+  const offerActive = access.missions
+  const request = journey?.subscriptionRequest ?? null
   const offerPending = Boolean(offer && !offerActive)
 
   /** Index de l'étape en cours dans JOURNEY. */
   const stage = offerActive ? 4 : published ? 3 : submitted ? 2 : 1
 
   const diagnosticPending = isDiagnosticPending(org?.sector)
-  const next = useMemo<{ icon: ReactNode; eyebrow: string; title: string; text: string; meta?: string; cta?: string; to?: string; progress?: number }>(() => {
+  const next = useMemo<{ icon: ReactNode; eyebrow: string; title: string; text: string; meta?: string; cta?: string; to?: string }>(() => {
     if (diagnosticPending) return { icon: <Sparkles size={20} />, eyebrow: 'Questionnaire en préparation', title: 'Votre diagnostic sectoriel arrive bientôt', text: 'Votre Account Manager vous contacte pour préparer votre premier échange.' }
-    if (offerActive) return { icon: <Handshake size={20} />, eyebrow: 'Accompagnement en cours', title: 'Suivez vos missions et vos résultats', text: 'Votre offre est active. Retrouvez l’avancement des missions, vos documents et vos échanges avec ALLNEEDS.', cta: modules.missions ? 'Voir mes missions' : 'Voir mon offre', to: modules.missions ? '/app/missions' : '/app/offres' }
-    if (offerPending) return { icon: <Receipt size={20} />, eyebrow: 'Offre proposée', title: 'Une offre vous attend', text: 'Votre Account Manager vous a proposé un accompagnement adapté à votre rapport. Consultez-la pour l’accepter ou poser vos questions.', cta: 'Voir l’offre', to: '/app/offres' }
-    if (published) return { icon: <FileSearch size={20} />, eyebrow: 'Rapport disponible', title: 'Découvrez votre rapport de diagnostic', meta: `Publié le ${longDate(info.publishedAt!)}`, text: 'Vos priorités et recommandations sont prêtes, ainsi que les offres adaptées à votre établissement.', cta: 'Lire mon rapport', to: '/app/diagnostics' }
-    if (submitted) return { icon: <Sparkles size={20} />, eyebrow: 'Analyse en cours', title: 'Votre Account Manager analyse vos réponses', meta: info.submittedAt ? `Envoyé le ${longDate(info.submittedAt)}` : undefined, text: 'Vous serez notifié dès la publication de votre rapport : aucune action n’est requise de votre part.', cta: 'Suivre mon rapport', to: '/app/diagnostics' }
-    if (questionsDone) return { icon: <ClipboardCheck size={20} />, eyebrow: 'Dernière étape', title: 'Envoyez votre diagnostic', text: 'Toutes les questions sont renseignées. Relisez votre synthèse puis envoyez-la à ALLNEEDS pour lancer l’analyse.', cta: 'Finaliser et envoyer', to: '/app/diagnostic-auto', progress: 1 }
-    if (started) return { icon: <ClipboardCheck size={20} />, eyebrow: 'Diagnostic commencé', title: 'Reprenez votre diagnostic', text: 'Vos réponses sont enregistrées automatiquement : reprenez où vous en étiez.', cta: 'Continuer mon diagnostic', to: '/app/diagnostic-auto', progress: draft?.total ? (draft.answered ?? 0) / draft.total : 0 }
-    return { icon: <ClipboardCheck size={20} />, eyebrow: 'Première étape', title: 'Réalisez votre diagnostic 360°', text: 'Une question à la fois, à votre rythme : vos réponses sont enregistrées au fur et à mesure. C’est le point de départ de votre accompagnement.', cta: 'Commencer mon diagnostic', to: '/app/diagnostic-auto', progress: 0 }
-  }, [diagnosticPending, offerActive, offerPending, published, submitted, questionsDone, started, draft, info.publishedAt, info.submittedAt, modules.missions])
+    if (request) return { icon: <Clock3 size={20} />, eyebrow: 'Abonnement choisi', title: `Abonnement ${request.planName} : ${request.status === 'pending_payment' ? 'en attente de paiement' : 'en attente de validation'}`, text: request.status === 'pending_payment' ? 'Réglez votre abonnement auprès de votre Account Manager. Il enregistre le paiement et ouvre votre espace Besoins.' : 'Votre paiement est enregistré. Votre Account Manager valide votre abonnement et ouvre votre espace Besoins.', cta: 'Voir mon abonnement', to: '/app/mon-abonnement-besoins' }
+    if (offerActive && !access.needs) return { icon: <Handshake size={20} />, eyebrow: 'Offre active', title: 'Choisissez votre abonnement', text: 'Votre offre est active et vos missions sont ouvertes. L’abonnement vous donne accès à l’espace Besoins.', cta: 'Choisir mon abonnement', to: '/app/mon-abonnement-besoins' }
+    if (offerActive) return { icon: <Handshake size={20} />, eyebrow: 'Accompagnement en cours', title: 'Suivez vos missions et vos résultats', text: 'Votre offre est active. Retrouvez l’avancement des missions, vos documents et vos échanges avec ALLNEEDS.', cta: 'Voir mes missions', to: '/app/missions' }
+    if (offerPending) return { icon: <Receipt size={20} />, eyebrow: 'Offre choisie', title: 'Votre offre sera bientôt activée', text: 'Votre choix est transmis à votre commercial, qui active l’offre avec vous.', cta: 'Voir mon choix', to: '/app/offres' }
+    if (published) return { icon: <FileSearch size={20} />, eyebrow: 'Rapport disponible', title: 'Découvrez votre rapport de diagnostic', text: 'Vos priorités et recommandations sont prêtes, ainsi que les offres adaptées à votre établissement.', cta: 'Lire mon rapport', to: '/app/diagnostics' }
+    return { icon: <Sparkles size={20} />, eyebrow: 'Analyse en cours', title: 'Votre commercial prépare votre rapport', meta: journey?.diagnostic.submittedAt ? `Diagnostic envoyé le ${longDate(journey.diagnostic.submittedAt)}` : undefined, text: 'Votre commercial reprend vos réponses avec vous pendant le rendez-vous, puis valide votre rapport. Vous serez prévenu dès qu’il est prêt.' }
+  }, [diagnosticPending, offerActive, offerPending, published, journey, access])
 
   const spaces: Array<{ key: string; to: string; label: string; text: string; icon: ReactNode; open: boolean; lock: string }> = [
-    { key: 'rapport', to: '/app/diagnostics', label: 'Mon rapport', text: 'Vos priorités et conseils', icon: <FileSearch size={16} />, open: submitted, lock: 'Après l’envoi du diagnostic' },
-    { key: 'offres', to: '/app/offres', label: 'Offres', text: 'Nos formules d’accompagnement', icon: <Receipt size={16} />, open: submitted, lock: 'Après l’envoi du diagnostic' },
+    { key: 'rapport', to: '/app/diagnostics', label: 'Mon rapport', text: 'Vos priorités et conseils', icon: <FileSearch size={16} />, open: access.report, lock: '' },
+    { key: 'offres', to: '/app/offres', label: 'Offres', text: 'Nos formules d’accompagnement', icon: <Receipt size={16} />, open: access.offers, lock: '' },
+    { key: 'abonnement', to: '/app/mon-abonnement-besoins', label: 'Abonnement', text: 'Votre formule', icon: <RefreshCcw size={16} />, open: access.subscription, lock: '' },
     ...([
       ['missions', '/app/missions', 'Missions', 'Avancement et livrables', <Briefcase size={16} />],
       ['besoins', '/app/besoins', 'Besoins', 'Vos demandes ponctuelles', <Inbox size={16} />],
@@ -120,7 +115,7 @@ function ClientHome() {
       ['equipe', '/app/equipe', 'Équipe', 'Invitez vos collaborateurs', <UsersRound size={16} />],
       ['results', '/app/performance', 'Résultats', 'Indicateurs de suivi', <LineChart size={16} />],
       ['prestataires', '/app/prestataires', 'Prestataires', 'Experts du réseau', <Network size={16} />],
-    ] as Array<[AccessModule, string, string, string, ReactNode]>).map(([key, to, label, text, icon]) => ({ key, to, label, text, icon, open: modules[key] || (key === 'missions' && offerActive), lock: 'Activé avec votre offre' })),
+    ] as Array<[AccessModule, string, string, string, ReactNode]>).map(([key, to, label, text, icon]) => ({ key, to, label, text, icon, open: key === 'missions' ? access.missions : key === 'besoins' ? access.needs : modules[key], lock: '' })),
   ]
 
   const firstName = (user?.firstName || user?.name || '').split(' ')[0] || ''
@@ -132,7 +127,7 @@ function ClientHome() {
   /** Étape affichée (0 à 3) : le compte créé n'est plus une étape. */
   const step = stage - 1
   /** Rien à faire pour le client : c'est ALLNEEDS qui agit. */
-  const waiting = diagnosticPending || (submitted && !published && !offerActive && !offerPending)
+  const waiting = diagnosticPending || (submitted && !published)
   const unreadNotices = (notifications ?? []).filter((n) => !n.readAt)
   const shortcuts = spaces.filter((space) => space.open)
   if ((submitted || modules.documents) && !shortcuts.some((space) => space.key === 'documents')) {
@@ -170,17 +165,24 @@ function ClientHome() {
               <p className="cl-now-title">{loading ? 'Vérification…' : next.title}</p>
               <p className="cl-now-text">{next.text}</p>
               {next.meta ? <p className="cl-now-meta">{next.meta}</p> : null}
-              {next.progress !== undefined && started && draft?.total ? (
-                <div className="cl-now-progress">
-                  <div className="cl-progress"><i style={{ width: `${Math.max(3, Math.round(next.progress * 100))}%` }} /></div>
-                  <span>{draft.answered ?? 0} questions sur {draft.total}</span>
-                </div>
-              ) : null}
             </div>
             {next.to ? <Link to={next.to as any} className="cl-now-btn">{next.cta}<ArrowRight size={18} /></Link> : null}
           </div>
         )}
       </section>
+
+      {journey?.meeting && !['completed', 'cancelled'].includes(journey.meeting.status) ? (
+        <section className="am-block" aria-labelledby="cl-meeting">
+          <h2 id="cl-meeting" className="am-title">Votre rendez-vous</h2>
+          <div className="am-done">
+            <span className="am-done-ic"><CalendarDays size={22} /></span>
+            <div>
+              <p className="am-done-title first-letter:uppercase">{dayLong(journey.meeting.date)}</p>
+              <p className="am-done-text">{[`${journey.meeting.start} – ${journey.meeting.end}`, journey.meeting.format ? MEETING_FORMAT[journey.meeting.format] : '', MEETING_STATUS[journey.meeting.status].label].filter(Boolean).join(' · ')}</p>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="am-block" aria-labelledby="cl-where">
         <h2 id="cl-where" className="am-title">Où vous en êtes</h2>

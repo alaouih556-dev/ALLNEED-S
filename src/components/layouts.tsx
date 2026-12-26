@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState, type LinkProps } from '@tanstack/react-router'
-import { BarChart3, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Check, Monitor, Moon, Palette, Sun, Home, PanelLeftClose, PanelLeftOpen, Search, Sparkles, ClipboardCheck, ClipboardList, ListTodo, FileText, Gauge, Inbox, LayoutDashboard, LineChart, LogOut, Menu, MessageSquare, Network, Receipt, RefreshCcw, FileSearch, UserRound, UserRoundCog, UsersRound, X, BadgeCheck, Presentation, Contact as ContactIcon, Database, PhoneCall, MapPinned, Megaphone, Settings, Activity, Globe2, Hammer, Plus, CalendarCheck2 } from 'lucide-react'
+import { BarChart3, Bell, Briefcase, Building2, CalendarDays, ChevronDown, ChevronRight, Check, Monitor, Moon, Palette, Sun, Home, PanelLeftClose, PanelLeftOpen, Search, Sparkles, ClipboardCheck, ClipboardList, FolderOpen, ListTodo, FileText, Gauge, Inbox, LayoutDashboard, LineChart, LogOut, Menu, MessageSquare, Network, Receipt, RefreshCcw, FileSearch, UserRound, UserRoundCog, UsersRound, X, BadgeCheck, Presentation, Contact as ContactIcon, Database, PhoneCall, MapPinned, Megaphone, Settings, Activity, Globe2, Hammer, Plus, CalendarCheck2 } from 'lucide-react'
 import { useDemo } from '@/store/store'
 import { canAccessSalesPresentation, useAuth, type AuthUser } from '@/features/auth/AuthContext'
 import { useCrmOptional } from '@/features/crm/core'
-import { clientModules, orgSaasActive, type AccessModule } from '@/lib/access'
+import { clientModules, type AccessModule } from '@/lib/access'
 import { HeroLogo } from '@/components/HeroLogo'
 import { useOrgOptional, type OrgMe } from '@/features/organization/core'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,8 @@ import { THEMES, useWorkspaceTheme, type ThemeMode } from '@/lib/theme'
 import { Avatar } from '@/components/ui'
 import { LanguageSwitch } from '@/i18n/LanguageSwitch'
 import { ProjectBell } from '@/features/projects/shell'
+import { AssignmentPopup, useNotices, type JourneyNotice } from '@/features/journey/JourneyNotices'
+import { useJourney, type JourneyAccess } from '@/features/journey/useJourney'
 
 /* ------------------------------------------------------------------ */
 /* Toaster                                                             */
@@ -62,19 +64,21 @@ interface NavItem {
   group: string
 }
 
-/** Nav client : uniquement Accueil, Diagnostic et Profil par défaut. Chaque module n'apparaît que s'il a été activé par ALLNEEDS — jamais grisé, jamais verrouillé. Le SaaS (abonnement + activation) est géré séparément. */
+/** Nav client : chaque section apparaît quand le serveur l'a ouverte (parcours client). Avant le diagnostic, seuls le questionnaire et le profil sont là. */
 function buildClientNav(
   modules: Record<AccessModule, boolean>,
   unreadMessages: number,
   pendingDocs: number,
-  _saasAccess: boolean,
+  access: JourneyAccess,
 ): NavItem[] {
+  const profile: NavItem = { group: 'Compte', label: 'Mon profil', to: '/app/parametres' as any, icon: <UserRound className="h-4 w-4" /> }
   const items: NavItem[] = [
     { group: 'Mon parcours', label: 'Accueil', to: '/app', icon: <LayoutDashboard className="h-4 w-4" /> },
     { group: 'Mon parcours', label: 'Diagnostic 360°', to: '/app/diagnostic-auto' as any, icon: <Gauge className="h-4 w-4" /> },
-    { group: 'Mon parcours', label: 'Rapport de diagnostic', to: '/app/diagnostics' as any, icon: <FileSearch className="h-4 w-4" /> },
-    { group: 'Mon parcours', label: 'Offres', to: '/app/offres' as any, icon: <Receipt className="h-4 w-4" /> },
   ]
+  if (!access.diagnosticCompleted) return [...items, profile]
+  if (access.report) items.push({ group: 'Mon parcours', label: 'Rapport de diagnostic', to: '/app/diagnostics' as any, icon: <FileSearch className="h-4 w-4" /> })
+  if (access.offers) items.push({ group: 'Mon parcours', label: 'Offres', to: '/app/offres' as any, icon: <Receipt className="h-4 w-4" /> })
 
   const optional: Array<{ key: AccessModule; group: string; label: string; to: string; icon: ReactNode; badge?: number }> = [
     { key: 'besoins', group: 'Piloter', label: 'Besoins', to: '/app/besoins', icon: <Inbox className="h-4 w-4" /> },
@@ -87,19 +91,16 @@ function buildClientNav(
     { key: 'notifications', group: 'Collaborer', label: 'Notifications', to: '/app/notifications', icon: <Bell className="h-4 w-4" /> },
     { key: 'prestataires', group: 'Réseau', label: 'Prestataires', to: '/app/prestataires', icon: <Network className="h-4 w-4" /> },
     { key: 'devis', group: 'Compte', label: 'Devis', to: '/app/devis', icon: <ClipboardList className="h-4 w-4" /> },
-    { key: 'abonnement', group: 'Compte', label: 'Offres & abonnement', to: '/app/abonnement', icon: <Receipt className="h-4 w-4" /> },
   ]
 
   for (const def of optional) {
-    // Missions reste visible : la page et l'API dépendent de l'offre active, pas du module.
-    if (modules[def.key] || def.key === 'missions') items.push({ group: def.group, label: def.label, to: def.to as any, icon: def.icon, badge: def.badge })
+    if (def.key === 'missions' ? access.missions : def.key === 'besoins' ? access.needs : modules[def.key]) items.push({ group: def.group, label: def.label, to: def.to as any, icon: def.icon, badge: def.badge })
   }
 
   items.push({ group: 'Réseau', label: 'Espace métier', to: '/app/espace-metier' as any, icon: <Building2 className="h-4 w-4" /> })
 
-  items.push({ group: 'Compte', label: 'Abonnement Besoins', to: '/app/mon-abonnement-besoins' as any, icon: <Inbox className="h-4 w-4" /> })
-  items.push({ group: 'Compte', label: 'Mon profil', to: '/app/parametres' as any, icon: <UserRound className="h-4 w-4" /> })
-  return items
+  if (access.subscription) items.push({ group: 'Compte', label: 'Abonnement', to: '/app/mon-abonnement-besoins' as any, icon: <RefreshCcw className="h-4 w-4" /> })
+  return [...items, profile]
 }
 
 
@@ -108,6 +109,7 @@ function buildClientNav(
 function buildCommercialNav(): NavItem[] {
   return [
     { group: 'Mon activité', label: 'Tableau de bord', to: '/commercial' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
+    { group: 'Mon activité', label: 'Dossiers clients', to: '/commercial/dossiers' as any, icon: <FolderOpen className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Mes rendez-vous', to: '/commercial/rendez-vous' as any, icon: <CalendarCheck2 className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Mes tâches', to: '/commercial/taches' as any, icon: <ListTodo className="h-4 w-4" /> },
     { group: 'Mon activité', label: 'Mes clients', to: '/commercial/clients' as any, icon: <Building2 className="h-4 w-4" /> },
@@ -121,6 +123,7 @@ function buildCommercialNav(): NavItem[] {
 function buildConciergeNav(): NavItem[] {
   return [
     { group: 'Mon travail', label: 'Accueil', to: '/account-manager' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
+    { group: 'Mon travail', label: 'Dossiers clients', to: '/account-manager/dossiers' as any, icon: <FolderOpen className="h-4 w-4" /> },
     { group: 'Mon travail', label: 'Mes entreprises', to: '/account-manager/entreprises' as any, icon: <Building2 className="h-4 w-4" /> },
     { group: 'Mon travail', label: 'Rendez-vous', to: '/account-manager/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" /> },
     { group: 'Mon travail', label: 'Messages', to: '/account-manager/messages' as any, icon: <MessageSquare className="h-4 w-4" /> },
@@ -178,6 +181,7 @@ function buildAdminNav(): NavItem[] {
     { group: 'Pilotage', label: 'Back-office', to: '/admin', icon: <LayoutDashboard className="h-4 w-4" /> },
     { group: 'Pilotage', label: 'Sales Presentation', to: '/sales-presentation' as any, icon: <Presentation className="h-4 w-4" /> },
     { group: 'Pilotage', label: 'CRM', to: '/crm' as any, icon: <PhoneCall className="h-4 w-4" /> },
+    { group: 'Clients', label: 'Dossiers clients', to: '/admin/dossiers' as any, icon: <FolderOpen className="h-4 w-4" /> },
     { group: 'Clients', label: 'Inscriptions', to: '/admin/inscriptions' as any, icon: <ClipboardCheck className="h-4 w-4" /> },
     { group: 'Clients', label: 'Clients & accès', to: '/admin/clients', icon: <Building2 className="h-4 w-4" /> },
     { group: 'Clients', label: 'Diagnostics', to: '/admin/diagnostics/reel' as any, icon: <Gauge className="h-4 w-4" /> },
@@ -209,6 +213,7 @@ function buildCrmNav(perms: string[], isAdmin: boolean, userId?: string, salesAc
     { group: 'Données', label: 'Bases de contacts', to: '/crm/bases' as any, icon: <Database className="h-4 w-4" />, perm: 'contacts.view' },
     { group: 'Données', label: 'Contacts', to: '/crm/contacts' as any, icon: <ContactIcon className="h-4 w-4" />, perm: 'contacts.view' },
     ...(!isAdmin ? [{ group: 'Activité', label: 'Mes tâches', to: '/crm/taches' as any, icon: <ListTodo className="h-4 w-4" /> }] : []),
+    { group: 'Activité', label: 'Dossiers clients', to: '/crm/dossiers' as any, icon: <FolderOpen className="h-4 w-4" /> },
     { group: 'Activité', label: 'Appels', to: '/crm/appels' as any, icon: <PhoneCall className="h-4 w-4" />, perm: 'contacts.view' },
     { group: 'Activité', label: 'Rendez-vous', to: '/crm/rendez-vous' as any, icon: <CalendarDays className="h-4 w-4" />, perm: 'appointments.view' },
     { group: 'Activité', label: 'Carte géographique', to: '/crm/carte' as any, icon: <MapPinned className="h-4 w-4" />, perm: 'map.view' },
@@ -291,6 +296,9 @@ export function AppShell({
   const meta = VARIANT_META[variant]
   const theme = useWorkspaceTheme(meta.palette)
   const [themeOpen, setThemeOpen] = useState(false)
+  const { access } = useJourney()
+  const { items: notices, setItems: setNotices } = useNotices<JourneyNotice>(auth.status === 'authenticated', pathname)
+  const markRead = useCallback((id: string) => setNotices((rows) => rows.map((row) => (row.id === id ? { ...row, readAt: new Date().toISOString() } : row))), [setNotices])
 
   const displayUser = auth.status === 'authenticated' && auth.user ? {
     ...user,
@@ -305,8 +313,7 @@ export function AppShell({
   const pendingDocs = auth.status === 'authenticated' ? 0 : state.documents.filter((d) => d.status !== 'valide').length
   const clientOrg = auth.status === 'authenticated' ? auth.user?.organization : state.orgs.find((org) => org.id === user.orgId)
   const modules = clientModules(auth.user?.organization ?? null)
-  const saasAccess = orgSaasActive(auth.user?.organization ?? null)
-  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : variant === 'commercial' ? buildCommercialNav() : buildClientNav(modules, unread, pendingDocs, saasAccess), auth.user, { studio: variant !== 'crm' && variant !== 'commercial' })
+  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : variant === 'commercial' ? buildCommercialNav() : buildClientNav(modules, unread, pendingDocs, access), auth.user, { studio: variant !== 'crm' && variant !== 'commercial' })
   const current = [...nav].sort((a, b) => String(b.to).length - String(a.to).length).find((item) => {
     const to = String(item.to).replace(/\/$/, '')
     return pathname === to || pathname === `${to}/` || (to.split('/').length > 2 && pathname.startsWith(`${to}/`))
@@ -418,8 +425,8 @@ export function AppShell({
               <kbd className="hidden md:inline">Ctrl K</kbd>
             </button>
 
-            {/* Une seule cloche : CRM et Sites web y sont réunis */}
-            <ProjectBell extra={variant === 'crm' ? { label: 'Notifications CRM', unread: crm?.me?.unread ?? 0, to: '/crm/notifications' } : undefined} />
+            {/* Une seule cloche : parcours clients, CRM et Sites web y sont réunis */}
+            <ProjectBell notices={notices} onRead={markRead} extra={variant === 'crm' ? { label: 'Notifications CRM', unread: crm?.me?.unread ?? 0, to: '/crm/notifications' } : undefined} />
 
             {variant === 'client' && modules.messages ? (
               <Link to="/app/messages" className="an-icon-btn relative" aria-label="Messages">
@@ -460,6 +467,7 @@ export function AppShell({
         <main className="an-main">{children}</main>
       </div>
 
+      <AssignmentPopup notices={notices} role={auth.user?.role} onRead={markRead} />
       {paletteOpen ? <CommandPalette items={nav} onClose={() => setPaletteOpen(false)} /> : null}
     </div>
   )

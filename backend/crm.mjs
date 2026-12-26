@@ -370,7 +370,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   function appointmentOut(a) {
     const c = contactById(a.contactId), agent = a.agentId ? userById(a.agentId) : null
     const { privateNotes: _private, ...shared } = a
-    return { ...shared, salesStage: stageOf(a), salesStageLabel: SALES_STAGE_LABELS[stageOf(a)], meetingMode: meetingModeOf(a), meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', commercialId: a.commercialId || null, commercialName: a.commercialId ? userById(a.commercialId)?.name || '' : '', ...appointmentCoords(a), contactName: c?.fullName || '', agentName: agent?.name || '', campaignName: a.campaignId ? campById(a.campaignId)?.name || '' : '', databaseName: a.databaseId ? dbById(a.databaseId)?.name || '' : '' }
+    return { ...shared, salesStage: stageOf(a), salesStageLabel: SALES_STAGE_LABELS[stageOf(a)], meetingMode: meetingModeOf(a), meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', commercialId: a.commercialId || null, commercialName: a.commercialId ? userById(a.commercialId)?.name || '' : '', ...appointmentCoords(a), contactName: c?.fullName || registrationOf(a)?.orgName || '', agentName: agent?.name || '', campaignName: a.campaignId ? campById(a.campaignId)?.name || '' : '', databaseName: a.databaseId ? dbById(a.databaseId)?.name || '' : '' }
   }
 
   /* ---------- Commerciaux terrain (rôle « sales ») ---------- */
@@ -495,14 +495,30 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     const company = (companyKey && String(custom[companyKey] || '').trim()) || c?.fullName || ''
     return { company, person: person && person !== company ? person : (companyKey ? c?.fullName || '' : ''), sector: classificationValue(c || {}, 'mainSector') || classificationValue(c || {}, 'businessCategory') || '' }
   }
+  /** Rendez-vous d'un dossier client (parcours d'inscription) : l'entreprise vient de la demande, pas d'un contact CRM. */
+  const registrationOf = (a) => (a.registrationId ? db.registrations.find((r) => r.id === a.registrationId) || null : null)
+  /** La demande du client suit la date et le statut du rendez-vous. */
+  function syncRegistration(a) {
+    const reg = registrationOf(a)
+    if (!reg) return
+    reg.appointmentDate = a.date; reg.appointmentSlot = `${a.start} – ${a.end}`
+    reg.appointmentStatus = a.status === 'cancelled' ? 'annule' : ['confirmed', 'completed'].includes(a.status) ? 'valide' : 'demande'
+  }
+  /** available | busy | no_slot, pour confier un dossier client à un commercial. */
+  const meetingAvailability = (u, date, start, end, exceptId = null) => {
+    if (commercialAppointments(u.id).some((a) => a.id !== exceptId && BLOCKING_APPOINTMENT(a) && a.date === date && a.start < end && start < effectiveEnd(a))) return 'busy'
+    return commercialState(u, date, start, end, exceptId).state
+  }
   /** Vue du commercial : prospect, informations du CRM, rendez-vous et ses propres notes (privées). */
   function fieldAppointmentOut(a, { withHistory = false } = {}) {
     const c = contactById(a.contactId)
-    const p = prospectOf(c)
+    const reg = registrationOf(a)
+    const p = c || !reg ? prospectOf(c) : { company: reg.orgName, person: reg.name, sector: sectorLabel(reg.sector) || '' }
     const out = {
+      registrationId: reg?.id || null,
       id: a.id, title: a.title, type: a.type, meetingMode: meetingModeOf(a), status: a.status, salesStage: stageOf(a), salesStageLabel: SALES_STAGE_LABELS[stageOf(a)],
       date: a.date, start: a.start, end: a.end, createdAt: a.createdAt, agentName: a.agentId ? userById(a.agentId)?.name || '' : '', commercialName: userById(a.commercialId)?.name || '',
-      company: p.company, contactPerson: p.person, sector: p.sector, contactPhone: a.phone || c?.phone || '', contactPhone2: c?.phone2 || '', contactEmail: c?.email || '',
+      company: p.company, contactPerson: p.person, sector: p.sector, contactPhone: a.phone || c?.phone || '', contactPhone2: c?.phone2 || '', contactEmail: c?.email || reg?.email || '',
       address: a.address || '', city: a.city || '', region: a.region || '', ...appointmentCoords(a),
       notes: a.notes || '', requirements: a.requirements || '', leadOpportunity: c ? classificationValue(c, 'leadOpportunity') : '',
       meetingSummary: a.meetingSummary ?? a.fieldReport ?? '', discoveredNeeds: a.discoveredNeeds || '', privateNotes: a.privateNotes || '',
@@ -609,6 +625,13 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
   /** Deal gagné : demande d'inscription liée au commercial, ou rattachement à un client existant (jamais de doublon). */
   function convertProspect(user, a, body) {
     if (a.convertedRegistrationId) return db.registrations.find((r) => r.id === a.convertedRegistrationId) || null
+    // Rendez-vous d'un dossier client existant : on garde ce dossier.
+    const linked = registrationOf(a)
+    if (linked) {
+      linked.convertedAt ||= nowIso()
+      if (a.proposal) linked.commercialProposal = { ...a.proposal, appointmentId: a.id, by: user.id, at: nowIso() }
+      return linked
+    }
     const c = contactById(a.contactId)
     const p = prospectOf(c)
     const email = String(body.email || c?.email || '').trim().toLowerCase()
@@ -821,6 +844,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       if (a.status !== prevStatus && !('stage' in body)) changes.push(`Statut : ${settings().labels.appointment[prevStatus]} → ${settings().labels.appointment[a.status]}`)
       if (!changes.length) return send(200, fieldAppointmentOut(a, { withHistory: true }))
       // Les notes privées ne sont jamais tracées en détail dans l'historique partagé.
+      syncRegistration(a)
       record(a, changes.join(' · '))
       const stageChanged = stageOf(a) !== prevStage
       if (stageChanged || a.status !== prevStatus) {
@@ -1891,6 +1915,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
       if (M === 'PATCH') {
         need(user, 'appointments.edit')
         if (!isCrmAdmin(user) && a.agentId !== user.id) throw httpError(403, 'ce rendez-vous est suivi par un autre agent')
+        if (a.registrationId && (('commercialId' in body && (body.commercialId || null) !== (a.commercialId || null)) || ('agentId' in body && (body.agentId || null) !== (a.agentId || null)))) throw httpError(409, 'l’équipe de ce client se change depuis son dossier (administration ou Account Manager)')
         const prev = { date: a.date, start: a.start, end: a.end, status: a.status, agentId: a.agentId, commercialId: a.commercialId || null, lat: a.lat, lng: a.lng, meetingMode: a.meetingMode }
         const snapshot = structuredClone(a)
         let moved = false
@@ -1927,6 +1952,7 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
         if (a.status !== prev.status) changes.push(`Statut : ${settings().labels.appointment[prev.status]} → ${settings().labels.appointment[a.status]}`)
         if (a.agentId !== prev.agentId) changes.push(`Agent : ${userById(a.agentId)?.name || 'aucun'}`)
         if (a.commercialId !== prev.commercialId) changes.push(`Commercial : ${userById(a.commercialId)?.name || 'aucun'}`)
+        syncRegistration(a)
         a.updatedAt = nowIso()
         a.history = [...(a.history || []), { at: nowIso(), by: user.id, byName: user.name, action: changes.join(' · ') || 'Modification' }].slice(-100)
         const c = contactById(a.contactId)
@@ -2322,5 +2348,5 @@ export function createCrm({ db, saveDb, json, readBody, audit, hashPassword, cre
     }
   }
 
-  return { handle, isCrmUser, permissionsOf, runCallbackReminders, workActivity }
+  return { handle, isCrmUser, permissionsOf, runCallbackReminders, workActivity, meetingAvailability }
 }

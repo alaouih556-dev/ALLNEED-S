@@ -1,5 +1,6 @@
 /* Formulaires CRM partagés : contact, appel, rendez-vous, recherche de contact. */
 import { useEffect, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { CalendarCheck2, CalendarX2, CheckCircle2, Search, UserX } from 'lucide-react'
 import { Alert, Button, Checkbox, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { addDays, crmGet, crmSend, errorText, fromLocalInput, localDay, statusOptions, toLocalInput, useCrm, useNotify, type Appointment, type Call, type Contact, type Page } from './core'
@@ -213,6 +214,7 @@ export function AppointmentModal({ appointment, contact, callId, defaultDate, de
     <Modal open onClose={onClose} title={appointment ? appointment.title : 'Nouveau rendez-vous'} description={appointment ? `${appointment.contactName} · ${appointment.phone || ''}` : 'Le rendez-vous est rattaché au contact, à sa base et à sa campagne.'} size="lg">
       <div className="space-y-4">
         {error ? <Alert tone="danger">{error}</Alert> : null}
+        {appointment?.registrationId ? <Link to={`/crm/dossiers/${appointment.registrationId}` as never} onClick={onClose} className="inline-block text-sm font-semibold text-brand-700 hover:underline">Ouvrir le dossier client</Link> : null}
         {!canEdit ? <Alert tone="info">Ce rendez-vous est suivi par un autre agent : lecture seule.</Alert> : null}
         {!appointment ? <Field label="Contact" required><ContactPicker value={picked} onChange={setPicked} /></Field> : null}
         {appointment && canEdit ? (

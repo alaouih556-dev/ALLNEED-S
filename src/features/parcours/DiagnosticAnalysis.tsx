@@ -840,7 +840,7 @@ export function DiagnosticRecordWorkspace({
   backTo: string
 }) {
   const [record, setRecord] = useState<DiagnosticRecord | null>(null)
-  const [org, setOrg] = useState<{ name?: string; contactName?: string; contactEmail?: string; contactPhone?: string; city?: string } | null>(null)
+  const [org, setOrg] = useState<{ fileId?: string | null; name?: string; contactName?: string; contactEmail?: string; contactPhone?: string; city?: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -854,7 +854,7 @@ export function DiagnosticRecordWorkspace({
           fetchDiagnosticRecord(id),
           fetch(orgsUrl, { credentials: 'same-origin', cache: 'no-store' }).then(async (response) => {
             if (!response.ok) return []
-            return (await response.json()) as Array<{ id: string; name?: string; contactName?: string; contactEmail?: string; contactPhone?: string; city?: string }>
+            return (await response.json()) as Array<{ id: string; fileId?: string | null; name?: string; contactName?: string; contactEmail?: string; contactPhone?: string; city?: string }>
           }),
         ])
         if (cancelled) return
@@ -894,6 +894,17 @@ export function DiagnosticRecordWorkspace({
         <Link to={backTo} className="mt-4 inline-block">
           Retour à la liste
         </Link>
+      </Card>
+    )
+  }
+
+  // Client du parcours : réponses, approfondissement et rapport vivent dans son dossier.
+  if (org?.fileId) {
+    return (
+      <Card className="p-6">
+        <p className="font-display text-lg font-bold text-ink-950">Ce diagnostic se suit dans le dossier client</p>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-600">Vous y trouvez les réponses, le diagnostic approfondi et le rapport validé par le commercial.</p>
+        <Link to={`${backTo.startsWith('/admin') ? '/admin' : '/account-manager'}/dossiers/${org.fileId}` as never} className="mt-4 inline-block"><Button>Ouvrir le dossier client</Button></Link>
       </Card>
     )
   }

@@ -12,10 +12,12 @@ import {
 import { RestitutionStatusTimeline } from '@/features/parcours/DiagnosticTimeline'
 import { RestitutionPanel } from '@/features/parcours/RestitutionPanel'
 import { useOrgContext } from '@/features/parcours/useOrgContext'
+import { ReportView } from '@/features/journey/ReportView'
+import { longDate } from '@/lib/format'
 
 export const Route = createFileRoute('/app/diagnostics')({
   component: DiagnosticsPage,
-  head: () => ({ meta: [{ title: 'Ma restitution — ALLNEEDS' }] }),
+  head: () => ({ meta: [{ title: 'Rapport de diagnostic — ALLNEEDS' }] }),
 })
 
 function DiagnosticsPage() {
@@ -74,9 +76,9 @@ function DiagnosticsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Restitution"
-        title="Ma restitution"
-        description="Votre restitution n’est affichée qu’une fois validée et publiée par votre Account Manager, jamais automatiquement après l’envoi du questionnaire."
+        eyebrow="Mon parcours"
+        title="Rapport de diagnostic"
+        description="Vos résultats, vos priorités et nos recommandations, validés par votre équipe ALLNEEDS."
       />
 
       {(recordError || localError) && !restitution ? (
@@ -104,6 +106,16 @@ function DiagnosticsPage() {
             }
           />
         </Card>
+      ) : published && restitution?.report ? (
+        <div className="space-y-6">
+          <p className="text-sm text-ink-600">{`${restitution.orgName}, rapport validé le ${longDate(restitution.publishedAt!)}`}</p>
+          <ReportView report={restitution.report} />
+          <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-7">
+            <p className="min-w-0 flex-1 text-sm text-ink-700">{(restitution.restoredAt ?? primary.restoredAt) ? 'Vous avez confirmé la lecture de votre rapport. Comparez maintenant les offres adaptées.' : 'Confirmez que vous avez lu votre rapport, puis comparez les offres adaptées.'}</p>
+            {!(restitution.restoredAt ?? primary.restoredAt) ? <Button variant="outline" disabled={busy} onClick={() => void acknowledge()}>{busy ? 'Enregistrement…' : 'J’ai lu mon rapport'}</Button> : null}
+            <Link to="/app/offres"><Button>Voir les offres</Button></Link>
+          </Card>
+        </div>
       ) : published && restitution ? (
         <RestitutionPanel
           restitution={restitution}

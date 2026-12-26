@@ -12,6 +12,8 @@ import {
   type OfferCode,
 } from '@/lib/accompagnement'
 import { longDate } from '@/lib/format'
+import { mad } from '@/features/journey/core'
+import { useJourney } from '@/features/journey/useJourney'
 
 export const Route = createFileRoute('/app/offres')({
   component: OffersPage,
@@ -20,6 +22,7 @@ export const Route = createFileRoute('/app/offres')({
 
 function OffersPage() {
   const { data, loading, error, refresh } = useApiResource<OffersPayload>('/api/offers')
+  const { journey } = useJourney()
   const confirm = useDisclosure()
   const [selected, setSelected] = useState<OfferCatalogItem | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -81,7 +84,7 @@ function OffersPage() {
 
       {!loading && requestSent ? (
         <Alert tone="success" className="mb-5" title="Demande envoyée">
-          Votre choix a été transmis à ALLNEEDS. L’offre et ses missions seront activées après validation.
+          Votre choix a été transmis à ALLNEEDS. Votre commercial active l’offre avec vous, puis vos missions s’ouvrent.
         </Alert>
       ) : null}
 
@@ -104,6 +107,7 @@ function OffersPage() {
                 {formatOfferPrice(active.price)} · acceptée le {longDate(active.acceptedAt || active.createdAt)}
                 {active.acceptedByName ? ` par ${active.acceptedByName}` : ''}.
               </p>
+              {journey?.offer?.payment.payments.length ? <p className="mt-1 text-sm text-ink-600">{`Payé : ${mad(journey.offer.payment.paid)}. Reste à payer : ${mad(journey.offer.payment.remaining)}.`}</p> : null}
             </div>
             <Link to="/app/missions">
               <Button>Voir mes missions <ArrowRight className="ml-2 h-4 w-4" /></Button>

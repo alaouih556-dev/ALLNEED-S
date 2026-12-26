@@ -91,7 +91,7 @@ let ownerCookie = null
   const email = `test.dirigeant@${DOMAIN}`, password = newPassword()
   try {
     if (!conciergeId) throw new Error('aucun concierge disponible pour l’affectation')
-    const reg = await call('/api/registrations', { method: 'POST', body: { orgName: 'Cabinet Test ALLNEEDS', name: 'Test Dirigeant', email, sector: 'sante', city: 'Rabat', workspaceProfile: 'Cabinet', appointmentDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10), appointmentSlot: '10:00', consent: true } })
+    const reg = await call('/api/registrations', { method: 'POST', body: { orgName: 'Cabinet Test ALLNEEDS', name: 'Test Dirigeant', email, sector: 'sante', city: 'Rabat', workspaceProfile: 'Cabinet', appointmentDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10), appointmentSlot: '10:00 – 11:30', consent: true } })
     if (reg.status === 409) { exists('dirigeant', 'Dirigeant (client)', email, '/app') }
     else if (reg.status !== 201) throw new Error(reg.data.error || `erreur ${reg.status}`)
     else {

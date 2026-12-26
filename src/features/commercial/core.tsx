@@ -16,6 +16,8 @@ export type FieldAppointment = {
   followUpAt: string | null; lostReason: string; meetingStartedAt: string | null
   rescheduleRequest: { at: string; reason: string; proposedDate: string | null; proposedStart: string | null; status: 'open' | 'handled' } | null
   convertedRegistrationId: string | null
+  /** Dossier client lié (demande « Faire le point »). */
+  registrationId?: string | null
   actualEnd: string | null; finishedAt: string | null; proposal: Proposal | null; awaitingReport: boolean
   history?: Array<{ at: string; byName: string; action: string }>
   contactHistory?: Array<{ at: string; kind: 'call' | 'appointment'; title: string; detail: string; by: string }>

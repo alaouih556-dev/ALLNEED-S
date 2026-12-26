@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { CalendarCheck, CalendarDays } from 'lucide-react'
 import { ConciergeGuard, ConciergeHeading, OrgIdentity, ScopedEmpty } from '@/features/account-manager/ScopedSection'
 import { isAppointmentPending } from '@/features/account-manager/journey'
@@ -53,6 +53,7 @@ function ConciergeMeetings() {
                     <p className="text-sm text-ink-500">{[r.name, r.phone].filter(Boolean).join(', ')}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
+                    <Link to={`/account-manager/dossiers/${r.id}` as never}><Button size="sm" variant="outline">Dossier</Button></Link>
                     <Badge tone={pending ? 'warning' : 'success'}>{pending ? 'À confirmer' : 'Confirmé'}</Badge>
                     {pending ? <Button size="sm" disabled={busy !== ''} onClick={() => void confirm(r.id)}><CalendarCheck size={14} />{busy === r.id ? 'Confirmation…' : 'Confirmer'}</Button> : null}
                   </div>

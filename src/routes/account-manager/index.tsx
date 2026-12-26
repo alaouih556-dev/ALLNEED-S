@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, BellRing, Building2, CalendarClock, Check, FileSearch, MapPin, Plus, Send } from 'lucide-react'
+import { ArrowRight, BellRing, Building2, CalendarClock, Check, FileSearch, MapPin, Plus, Send, Users } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Button } from '@/components/ui'
 import { LoadingRows } from '@/components/admin-kit'
 import { useAuth } from '@/features/auth/AuthContext'
+import type { ClientRow } from '@/features/journey/core'
 import { ValidationRequests } from '@/components/ValidationRequests'
 import { JourneyTrack, STEPS, isAppointmentPending, progressOf, type StepNumber } from '@/features/account-manager/journey'
 
@@ -12,6 +13,7 @@ export const Route = createFileRoute('/account-manager/')({ component: AccountMa
 
 type Org = {
   id: string
+  fileId?: string | null
   name: string
   sector: string
   city?: string
@@ -33,6 +35,7 @@ function AccountManagerHome() {
   const auth = useAuth()
   const [orgs, setOrgs] = useState<Org[]>([])
   const [registrations, setRegistrations] = useState<Registration[]>([])
+  const [files, setFiles] = useState<ClientRow[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [stepFilter, setStepFilter] = useState<StepNumber | null>(null)
@@ -41,14 +44,16 @@ function AccountManagerHome() {
     setLoading(true)
     setError('')
     try {
-      const [o, r] = await Promise.all([
+      const [o, r, f] = await Promise.all([
         fetch('/api/account-manager/orgs', { credentials: 'same-origin', cache: 'no-store' }),
         fetch('/api/account-manager/registrations', { credentials: 'same-origin', cache: 'no-store' }),
+        fetch('/api/journey/clients', { credentials: 'same-origin', cache: 'no-store' }),
       ])
       const ob = await o.json()
       if (!o.ok) throw new Error(ob.error || 'Chargement impossible')
       setOrgs(ob)
       setRegistrations(r.ok ? await r.json() : [])
+      setFiles(f.ok ? ((await f.json()) as { rows: ClientRow[] }).rows : [])
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chargement impossible')
     } finally {
@@ -69,6 +74,12 @@ function AccountManagerHome() {
   /** La liste « À faire », dans l'ordre où il vaut mieux s'en occuper. */
   const todos = useMemo<Todo[]>(() => {
     const list: Todo[] = []
+    for (const f of files) {
+      if (f.team.manager && f.team.manager.id !== auth.user?.id) continue // suivi par un collègue
+      const open = { to: `/account-manager/dossiers/${f.id}`, button: 'Ouvrir' }
+      if (f.statuses.subscription === 'pending_payment' || f.statuses.subscription === 'pending_validation') list.push({ ...open, id: `a-${f.id}`, icon: <Check size={20} />, title: `Traiter l’abonnement de ${f.company}`, why: f.statuses.subscription === 'pending_payment' ? 'Le client a choisi un abonnement. Enregistrez son paiement.' : 'Le paiement est enregistré. Activez l’abonnement pour ouvrir les Besoins.' })
+      if (!f.team.commercial || !f.team.crm) list.push({ ...open, id: `t-${f.id}`, icon: <Users size={20} />, title: `Affecter une équipe à ${f.company}`, why: !f.team.commercial && !f.team.crm ? 'Choisissez un commercial et un agent CRM.' : !f.team.commercial ? 'Choisissez un commercial.' : 'Choisissez un agent CRM.' })
+    }
     for (const r of registrations) {
       if (!isAppointmentPending(r)) continue
       const when = [r.appointmentDate, r.appointmentSlot].filter(Boolean).join(', ')
@@ -86,7 +97,7 @@ function AccountManagerHome() {
       if (p.next === 'remind') list.push({ id: `n-${org.id}`, icon: <BellRing size={20} />, title: `Rappeler à ${org.name} de commencer son diagnostic`, why: 'Le client n’a pas encore commencé à répondre.', to: '/account-manager/entreprises/$id', params: { id: org.id }, button: 'Ouvrir' })
     }
     return list
-  }, [orgs, registrations, progress])
+  }, [orgs, registrations, progress, files, auth.user?.id])
 
   const visibleTodos = todos.slice(0, 5)
   const countByStep = (n: StepNumber) => orgs.filter((org) => progress.get(org.id)!.step === n).length
@@ -94,7 +105,7 @@ function AccountManagerHome() {
 
   const summary = loading
     ? 'Un instant, nous préparons votre journée…'
-    : !orgs.length
+    : !orgs.length && !todos.length
       ? 'Vous n’avez encore aucune entreprise. Commencez par en ajouter une.'
       : todos.length
         ? `Vous avez ${todos.length} chose${todos.length > 1 ? 's' : ''} à faire. Commencez par la première.`

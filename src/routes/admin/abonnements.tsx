@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { Banknote, CheckCircle2, Clock3, Inbox, RefreshCcw, Repeat } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Select } from '@/components/ui'
@@ -128,7 +128,7 @@ function AdminNeedsSubscriptionsPage() {
                 </div>
                 {isPending(row) ? (
                   <div className="flex gap-2">
-                    <Button size="sm" disabled={busy === row.id} onClick={() => void decide(row.id, 'approve')}><CheckCircle2 size={14} />Activer</Button>
+                    {row.fileId ? <Link to={`/admin/dossiers/${row.fileId}` as never}><Button size="sm">Ouvrir le dossier</Button></Link> : <Button size="sm" disabled={busy === row.id} onClick={() => void decide(row.id, 'approve')}><CheckCircle2 size={14} />Activer</Button>}
                     <Button size="sm" variant="outline" disabled={busy === row.id} onClick={() => void decide(row.id, 'refuse')}>Refuser</Button>
                   </div>
                 ) : (

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowLeft, CalendarClock, MapPin, MessageCircle, Phone, PlayCircle, Save } from 'lucide-react'
+import { FolderOpen, ArrowLeft, CalendarClock, MapPin, MessageCircle, Phone, PlayCircle, Save } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { LoadingRows, Panel } from '@/components/admin-kit'
@@ -43,6 +43,7 @@ function AppointmentDetails() {
         {a.meetingStartedAt ? <Badge tone="info">Démarré à {new Date(a.meetingStartedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</Badge> : null}
         {a.rescheduleRequest?.status === 'open' ? <Badge tone="warning">Report demandé</Badge> : null}
         <span className="ml-auto" />
+        {a.registrationId ? <Link to={`/commercial/dossiers/${a.registrationId}` as never}><Button size="sm"><FolderOpen size={14} />Dossier client</Button></Link> : null}
         {a.contactPhone ? <a href={telHref(a.contactPhone)}><Button size="sm" variant="outline"><Phone size={14} />Appeler</Button></a> : null}
         {wa ? <a href={wa} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><MessageCircle size={14} />WhatsApp</Button></a> : null}
         {maps ? <a href={maps} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><MapPin size={14} />Google Maps</Button></a> : null}

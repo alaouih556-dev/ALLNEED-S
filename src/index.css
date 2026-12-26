@@ -3152,3 +3152,5 @@ ol.am-where-steps{margin:0;padding:0;list-style:none}
   .cm-present details{display:block}
   .cm-present details > p{display:block}
 }
+/* Mode sombre : une pastille d'en-tête de panneau reste sur fond blanc, donc en couleur foncée. */
+.an-shell[data-mode="dark"] .an-main .an-panel-header.an-panel-header .ring-inset.ring-inset.ring-inset.ring-inset{color:var(--tone)!important}

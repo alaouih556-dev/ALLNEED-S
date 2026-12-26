@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { Report } from '@/features/journey/core'
 import { readParcours, writeParcours, type ParcoursState } from '@/lib/parcours'
 
 export interface ConciergeRequestPayload {
@@ -79,6 +80,8 @@ export interface DiagnosticRestitution {
   rendezVousAt: string | null
   restoredAt: string | null
   notes: string
+  /** Rapport du parcours client ; absent pour les restitutions plus anciennes. */
+  report?: Report | null
   synthesis: DiagnosticSynthesis
   analysis: Pick<
     DiagnosticAnalysis,

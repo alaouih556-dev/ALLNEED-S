@@ -41,7 +41,9 @@
     "test:origin": "node scripts/test-origin.mjs",
     "test:profile": "node scripts/test-profile.mjs",
     "test:commercial": "node scripts/test-commercial.mjs",
-    "test:site-jobs": "node scripts/test-studio-site-jobs.mjs"
+    "test:site-jobs": "node scripts/test-studio-site-jobs.mjs",
+    "diagnostic:questions": "node scripts/generate-diagnostic-questions.mjs",
+    "test:journey": "node scripts/generate-diagnostic-questions.mjs --check && node scripts/test-client-journey.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.39",

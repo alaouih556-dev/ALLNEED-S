@@ -17,6 +17,7 @@ import { createProjectAccess } from './project-access.mjs'
 import { createWebsites } from './websites.mjs'
 import { createMagnific } from './magnific.mjs'
 import { createStudio } from './studio.mjs'
+import { createClientJourney } from './client-journey.mjs'
 
 const scrypt = promisify(scryptCallback)
 // Vercel : pas de disque durable, chaque requête relit et écrit directement Supabase.
@@ -330,6 +331,12 @@ function offerCatalogItem(code) {
 /** Offre d'accompagnement actuellement acceptée pour une entreprise (une seule). */
 function activeOfferForOrg(orgId) {
   return db.offers.filter((offer) => offer.orgId === orgId && normalizeOfferStatus(offer.status) === 'actif').sort((a, b) => (b.decidedAt || b.acceptedAt || '').localeCompare(a.decidedAt || a.acceptedAt || ''))[0] || null
+}
+
+/** Dossier du parcours client lié à une entreprise ; null pour les entreprises suivies hors de ce parcours. */
+function journeyFileId(orgId) {
+  if (!db.orgs.find((org) => org.id === orgId)?.journey) return null
+  return db.registrations.filter((reg) => reg.orgId === orgId && reg.status !== 'refusee').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0]?.id || null
 }
 
 function normalizedOfferRecord(offer) {
@@ -783,12 +790,21 @@ function serializeDiagnosticFor(user, diagnostic) {
   delete copy.questionNotes
   delete copy.questionComments
   delete copy.publishedBy
+  delete copy.advanced
+  delete copy.report
   copy.synthesis = published ? (diagnostic.synthesis ?? null) : null
   copy.notes = published ? (diagnostic.notes ?? '') : ''
   copy.restitutionPublished = published
   copy.restitutionVisible = diagnostic.restitutionVisible !== false
   copy.publishedAt = published ? (diagnostic.publishedAt ?? null) : null
   return copy
+}
+
+/** Rapport validé du parcours client, sans les identifiants internes. */
+function clientReport(report) {
+  if (report?.status !== 'validated') return null
+  const { generatedBy, generatedAt, validatedBy, updatedAt, ...shared } = report
+  return shared
 }
 
 /** Chapitres et champs de la restitution tels que le client les voit une fois publiée. */
@@ -806,6 +822,7 @@ function publicRestitutionPayload(diagnostic, orgName = '') {
     rendezVousAt: diagnostic.rendezVousAt || null,
     restoredAt: diagnostic.restoredAt || null,
     notes: diagnostic.notes || '',
+    report: clientReport(diagnostic.report),
     synthesis: diagnostic.synthesis || { confirmed: [], priorities: [], watch: [], opportunities: [], actions: [] },
     analysis: {
       priorities: analysis.priorities || [],
@@ -899,7 +916,14 @@ const OPERATIONS_ROLES = new Set(['admin', 'concierge'])
 const SALES_ROLE = 'sales'
 const STAFF_INVITATION_KINDS = new Set(['concierge', 'sales', 'crm', 'staff'])
 // Compte `sales` = Commercial terrain : son espace (/api/crm/field) et ses notifications (en plus de /api/me et de la déconnexion).
-const SALES_ALLOWED_API = [/^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/, /^\/api\/my-tasks(\/|$)/]
+// Parcours client : tant que le diagnostic initial n'est pas envoyé, seuls le compte, les notifications et le diagnostic répondent.
+const BEFORE_DIAGNOSTIC_API = /^\/api\/(me|auth|journey|notifications|diagnostics)(\/|$)/
+function diagnosticRequired(user) {
+  if (!isClient(user)) return false
+  const org = db.orgs.find((item) => item.id === user.orgIds?.[0])
+  return Boolean(org?.journey) && !journey.accessOf(org).diagnosticCompleted
+}
+const SALES_ALLOWED_API = [/^\/api\/journey\//, /^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/, /^\/api\/my-tasks(\/|$)/]
 
 /** Présentation commerciale : réservée aux administrateurs. Aucun autre rôle ni aucune permission n'y donne accès. */
 function canAccessSalesPresentation(user) {
@@ -941,7 +965,7 @@ function requireModuleAccess(user, res, cors, moduleName) {
 /** Compte renvoyé au navigateur : une seule définition pour la connexion et /api/me. */
 function accountPayload(user) {
   const org = orgForUser(user)
-  return { ...safeUser(user), orgPosition: positionOf(user), crmAccess: isCrmAccount(user), tools: projectAccess.toolsFor(user), organization: org ? { id: org.id, name: org.name, slug: org.slug, sector: org.sector, active: org.active, modules: org.modules, saas: org.saas, city: org.city || '', kind: org.kind || '', size: org.size || '', contactName: org.contactName || '', contactRole: org.contactRole || '', contactEmail: org.contactEmail || '', contactPhone: org.contactPhone || '', concierge: assignedConcierge(org.id) } : null }
+  return { ...safeUser(user), orgPosition: positionOf(user), crmAccess: isCrmAccount(user), tools: projectAccess.toolsFor(user), organization: org ? { access: journey.accessOf(org), id: org.id, name: org.name, slug: org.slug, sector: org.sector, active: org.active, modules: org.modules, saas: org.saas, city: org.city || '', kind: org.kind || '', size: org.size || '', contactName: org.contactName || '', contactRole: org.contactRole || '', contactEmail: org.contactEmail || '', contactPhone: org.contactPhone || '', concierge: assignedConcierge(org.id) } : null }
 }
 
 const isCrmAccount = (user) => ['admin', 'agent', 'crm'].includes(user.role) || isCrmManagerPosition(user)
@@ -1133,6 +1157,21 @@ function notifyNeedsSubscriptionActivated(subscription, org) {
   return [...clientNotifs, ...staffNotifs]
 }
 
+/** Active une demande d'abonnement Besoins et ouvre l'accès (demande validée par l'Account Manager ou l'administration). */
+function activateNeedsSubscription(request, org, user, now) {
+  const previous = activeNeedsSubscriptionForOrg(request.orgId)
+  if (request.requestType === 'change' && previous && previous.id !== request.id) {
+    previous.status = 'cancelled'; previous.cancelledAt = now; previous.updatedAt = now
+    const period = needsPeriodFor(previous); request.periodStart = period.periodStart; request.periodEnd = period.periodEnd
+  } else {
+    request.periodStart = now; request.periodEnd = new Date(Date.now() + NEEDS_SUBSCRIPTION_PERIOD_MS).toISOString()
+  }
+  request.status = 'active'; request.startDate = now; request.approvedAt = now; request.updatedAt = now
+  request.decidedAt = now; request.decidedBy = user.id; request.decidedByName = user.name || ''
+  org.modules = { ...(org.modules || {}), besoins: true }
+  notifyNeedsSubscriptionActivated(request, org)
+}
+
 function needsActivatedHtml(orgName, summary) {
   const baseUrl = (process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN).replace(/\/$/, '')
   return `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#0f172a"><h2>ALLNEEDS</h2><p>Bonjour,</p><p>Votre abonnement Besoins <strong>${htmlEscape(summary.planName)}</strong> pour <strong>${htmlEscape(orgName || 'votre entreprise')}</strong> est actif.</p><p>Besoins par mois : ${summary.monthlyLimit} · Propositions par besoin : ${summary.proposalsLimit} · Délai cible : ${summary.targetDelayHours} h.</p><p><a href="${baseUrl}/app/besoins" style="display:inline-block;padding:12px 18px;background:#087bfa;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Déposer un besoin</a></p><p style="color:#64748b;font-size:13px">Le paiement en ligne sera connecté en production. L’activation ici est fonctionnelle, sans débit.</p></div>`
@@ -1158,23 +1197,6 @@ function pushRegistrationEvent(reg, type, { byUserId = null, note = '' } = {}) {
   return event
 }
 
-function registrationAckHtml(reg) {
-  const regSectorLabel = sectorLabel(reg.sector)
-  return `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#0f172a"><h2>ALLNEEDS</h2><p>Bonjour ${htmlEscape(reg.name || '')},</p><p>Nous avons bien reçu votre demande pour <strong>${htmlEscape(reg.orgName || '')}</strong>.</p><ul><li>Secteur : ${htmlEscape(regSectorLabel)}</li><li>Créneau demandé : ${htmlEscape(reg.appointmentDate || '—')} ${htmlEscape(reg.appointmentSlot || '')}</li><li>Contact : ${htmlEscape(reg.name || '')} · ${htmlEscape(reg.phone || '')}</li></ul><p>Un Account Manager ALLNEEDS va être affecté à votre dossier et prendra contact avec vous pour confirmer le créneau.</p><p><strong>Prochaine étape :</strong> dès l’affectation de votre Account Manager, vous recevrez un e-mail contenant un lien personnel pour créer votre mot de passe et activer votre compte.</p><p style="color:#64748b;font-size:13px">Si vous n’êtes pas à l’origine de cette demande, ignorez simplement ce message.</p></div>`
-}
-
-async function sendRegistrationAckEmail(reg) {
-  try {
-    await sendSmtpMail({ to: reg.email, subject: 'Votre demande ALLNEEDS a bien été reçue', html: registrationAckHtml(reg) })
-    reg.ackEmailAt = new Date().toISOString(); reg.ackEmailStatus = 'sent'
-    return { sent: true }
-  } catch (error) {
-    reg.ackEmailAt = new Date().toISOString(); reg.ackEmailStatus = 'failed'; reg.ackEmailError = error instanceof Error ? error.message : String(error)
-    console.error('EMAIL ERROR (registration ack):', reg.ackEmailError)
-    return { sent: false, reason: 'email_echec', error: reg.ackEmailError }
-  }
-}
-
 function organizationSlug(name) {
   return String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `client-${Date.now()}`
 }
@@ -1182,7 +1204,9 @@ function organizationSlug(name) {
 function ensureOrgForRegistration(reg) {
   let org = reg.orgId ? db.orgs.find((item) => item.id === reg.orgId) : null
   if (org) return org
-  org = { id: `org-${randomBytes(8).toString('hex')}`, name: reg.orgName, sector: reg.sector, sectorSlug: resolveSector(reg.sector)?.slug, active: true, modules: { ...ORGANIZATION_DEFAULT_MODULES }, saas: { ...DEFAULT_SAAS }, slug: organizationSlug(reg.orgName), city: reg.city || '', contactName: reg.name || '', contactRole: reg.workspaceProfile || '', contactEmail: reg.email || '', contactPhone: reg.phone || '' }
+  org = { id: `org-${randomBytes(8).toString('hex')}`, name: reg.orgName, sector: reg.sector, sectorSlug: resolveSector(reg.sector)?.slug, active: true, modules: { ...ORGANIZATION_DEFAULT_MODULES }, saas: { ...DEFAULT_SAAS }, slug: organizationSlug(reg.orgName), city: reg.city || '', contactName: reg.name || '', contactRole: reg.contactRole || reg.workspaceProfile || '', contactEmail: reg.email || '', contactPhone: reg.phone || '' }
+  // Entreprise née du parcours client : rapport, offre et abonnement passent par ses étapes (client-journey.mjs).
+  org.journey = { startedAt: new Date().toISOString() }
   db.orgs.push(org)
   reg.orgId = org.id
   return org
@@ -1215,8 +1239,15 @@ const organization = createOrganization({ db, saveDb, json, readBody, audit, cre
 // Tâches données par les Account Managers à l'équipe (commerciaux, agents CRM…) et suivi de la progression.
 const teamTasks = createTeamTasks({ db, saveDb, json, readBody, pushNotification, positionOf, workActivity: (...a) => crm.workActivity(...a),
   teamLabel: (id) => DEPARTMENTS.flatMap((d) => d.teams).find((t) => t.id === id)?.name || '' })
+const journey = createClientJourney({
+  db, saveDb, json, readBody, audit, pushNotification, notifyAdmins, pushRegistrationEvent, sendSmtpMail, hashPassword, accountPayload, ensureOrgForRegistration, notifyRestitutionPublished, sendRestitutionPublishedEmails, sessionSecret, crm,
+  openSession: (user) => cookie(issueSession(user), SESSION_TTL_SECONDS),
+  ownerPermissions: OWNER_PERMISSIONS, publishedDiagnostic: latestPublishedDiagnosticForOrg, isPublished: canClientViewRestitution, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN,
+  offers: { active: activeOfferForOrg, item: offerCatalogItem, catalog: () => OFFER_CATALOG, ensureMissions: ensureMissionsForOffer },
+  needs: { active: activeNeedsSubscriptionForOrg, plan: needsPlanItem, activate: activateNeedsSubscription, sendEmails: sendNeedsActivatedEmails },
+})
 const accounts = createAccounts({ db, saveDb, json, readBody, audit, organization, crm, canAccessSalesPresentation, ownerPermissions: OWNER_PERMISSIONS, moduleKeys: Object.keys(DEFAULT_MODULES), defaultModules: DEFAULT_MODULES })
-const projectAccess = createProjectAccess({ db, accessFailure })
+const projectAccess = createProjectAccess({ db, accessFailure: (user) => accessFailure(user) || diagnosticRequired(user) })
 const projectStorage = createStorage({ supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, localRoot: ROOT })
 const websites = createWebsites({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, pushNotification, notifyAdmins, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN })
 const studio = createStudio({
@@ -1349,7 +1380,7 @@ async function routeRequest(req, res) {
       const body = await readBody(req)
       const email = allowedText(body.email, 200, 'e-mail').toLowerCase()
       if (!email.includes('@')) return json(res, 400, { error: 'e-mail invalide' }, cors)
-      if (db.users.some((u) => u.email?.toLowerCase() === email) || db.registrations.some((r) => r.email === email && r.status !== 'refusee')) return json(res, 409, { error: 'une demande existe déjà pour cet e-mail' }, cors)
+      await journey.duplicateRegistration(email)
       const resolvedSector = resolveSector(allowedText(body.sector, 60, 'secteur'))
       if (!resolvedSector) return json(res, 400, { error: 'secteur invalide' }, cors)
       const { key: sector, slug: sectorSlug } = resolvedSector
@@ -1358,14 +1389,18 @@ async function routeRequest(req, res) {
       const appointmentDate = String(body.appointmentDate || '').slice(0,40)
       const appointmentSlot = String(body.appointmentSlot || '').slice(0,80)
       if (!appointmentDate || !appointmentSlot) return json(res, 400, { error: 'créneau (date et heure) requis' }, cors)
+      journey.checkSlot(appointmentDate, appointmentSlot)
       const now = new Date().toISOString()
-      const record = { id: `reg-${randomBytes(10).toString('hex')}`, orgName: allowedText(body.orgName, 180, 'établissement'), name: allowedText(body.name, 160, 'contact'), email, phone: String(body.phone || '').slice(0,60), sector, sectorSlug, city: String(body.city || '').slice(0,120), workspaceProfile: String(body.workspaceProfile || '').slice(0,120), appointmentDate, appointmentSlot, assessment, appointmentStatus: 'demande', status: 'demande_recue', conciergeId: null, events: [{ id: `evt-${randomBytes(8).toString('hex')}`, type: 'inscription_recue', at: now, byUserId: null, note: '' }], createdAt: now, approvedAt: null, assignedAt: null, activatedAt: null, orgId: null, userId: null, ackEmailAt: null, ackEmailStatus: null }
+      const record = { id: `reg-${randomBytes(10).toString('hex')}`, orgName: allowedText(body.orgName, 180, 'établissement'), name: allowedText(body.name, 160, 'contact'), email, phone: String(body.phone || '').slice(0,60), sector, sectorSlug, city: String(body.city || '').slice(0,120), workspaceProfile: String(body.workspaceProfile || '').slice(0,120), contactRole: String(body.contactRole || '').trim().slice(0,120), situation: journey.situations.includes(body.situation) ? body.situation : null, appointmentFormat: journey.formats.includes(body.appointmentFormat) ? body.appointmentFormat : 'visio', appointmentDate, appointmentSlot, assessment, appointmentStatus: 'demande', status: 'demande_recue', conciergeId: null, events: [{ id: `evt-${randomBytes(8).toString('hex')}`, type: 'inscription_recue', at: now, byUserId: null, note: '' }], createdAt: now, approvedAt: null, assignedAt: null, activatedAt: null, orgId: null, userId: null, ackEmailAt: null, ackEmailStatus: null }
       db.registrations.push(record)
       audit('registration.create', { id: record.id, email: record.email })
-      notifyAdmins({ type: 'inscription_nouvelle', title: 'Nouvelle inscription à traiter', message: `${record.orgName} · ${record.name} · ${sectorLabel(record.sector)} · créneau ${appointmentDate} ${appointmentSlot}.`, meta: { registrationId: record.id } })
-      const delivery = await sendRegistrationAckEmail(record)
+      const { accountToken, delivery } = await journey.onRegistration(record)
       saveDb(db)
-      return json(res, 201, { id: record.id, status: record.status, delivery }, cors)
+      return json(res, 201, { id: record.id, status: record.status, accountToken, delivery }, cors)
+    }
+    if (url.pathname === '/api/registrations/slots' || url.pathname.startsWith('/api/auth/onboarding')) {
+      if (req.method === 'POST' && !requireSameOrigin(req, res)) return
+      if (await journey.handlePublic(req, res, url, cors)) return
     }
 
     if (req.method === 'GET' && url.pathname === '/api/auth/invitation') {
@@ -1392,7 +1427,7 @@ async function routeRequest(req, res) {
       user.passwordHash = `scrypt$${salt}$${hash.toString('hex')}`; user.passwordConfigured = true; if (inv.kind !== 'crm') { user.active = true; user.role = inv.role; user.permissions = inv.permissions }; if (inv.kind === 'concierge') { user.sectors = inv.metadata?.sectors || user.sectors || []; user.orgIds = inv.metadata?.assignedOrgIds || user.orgIds || [] } ; if (inv.kind === 'sales') user.orgIds = [] ; if (inv.kind === 'staff') { user.orgIds = []; user.orgPosition = inv.metadata?.orgPosition || null; if (user.role === 'agent') user.crm ||= { databaseIds: [], campaignIds: [], zoneIds: [] } } ; inv.usedAt = new Date().toISOString()
       if (inv.kind === 'owner' && inv.orgId) {
         const reg = db.registrations.find((r) => r.orgId === inv.orgId && r.email?.toLowerCase() === inv.email.toLowerCase())
-        if (reg) { reg.status = 'actif'; reg.activatedAt = new Date().toISOString(); reg.userId = user.id; pushRegistrationEvent(reg, 'compte_active', { byUserId: user.id }) }
+        if (reg) { reg.status = 'actif'; reg.activatedAt = new Date().toISOString(); reg.userId = user.id; delete reg.onboarding; pushRegistrationEvent(reg, 'compte_active', { byUserId: user.id }) }
         pushNotification({ userId: user.id, orgId: inv.orgId, type: 'bienvenue', title: 'Bienvenue sur ALLNEEDS', message: 'Votre compte est actif. Vous pouvez désormais démarrer votre diagnostic depuis votre espace.' })
       }
       saveDb(db); audit('auth.password.setup', { by: user.id, org: inv.orgId, kind: inv.kind })
@@ -1534,12 +1569,13 @@ async function routeRequest(req, res) {
     res.setHeader('set-cookie', cookie(issueSession(user), SESSION_TTL_SECONDS))
     // Un compte commercial n'accède qu'à la présentation : tout le reste est refusé côté serveur.
     // Studio et sites web : ouverts ici, puis filtrés rôle par rôle dans leurs propres modules.
-    const isOrgApi = url.pathname.startsWith('/api/org/') || url.pathname.startsWith('/api/notifications') || /^\/api\/my-tasks(\/|$)/.test(url.pathname) || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
+    const isOrgApi = url.pathname.startsWith('/api/org/') || (user.role === 'crm' && url.pathname.startsWith('/api/journey/')) || url.pathname.startsWith('/api/notifications') || /^\/api\/my-tasks(\/|$)/.test(url.pathname) || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
     if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à l’espace commercial' }, cors)
     // Un agent CRM n'accède qu'aux routes du CRM, filtrées par ses permissions et son périmètre.
     // Agent CRM (rôle « crm ») : uniquement les routes du CRM, filtrées par ses permissions et son périmètre.
     if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
     if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
+    if (diagnosticRequired(user) && !BEFORE_DIAGNOSTIC_API.test(url.pathname)) return json(res, 403, { error: 'terminez d’abord votre diagnostic 360°', code: 'DIAGNOSTIC_REQUIRED' }, cors)
     if (await websites.handle(req, res, url, user, cors)) return
     if (await studio.handle(req, res, url, user, cors)) return
     if (await magnific.handle(req, res, url, user, cors)) return
@@ -1547,6 +1583,7 @@ async function routeRequest(req, res) {
     if (await organization.handle(req, res, url, user, cors)) return
     if (await teamTasks.handle(req, res, url, user, cors)) return
     if (await crm.handle(req, res, url, user, cors)) return
+    if (await journey.handle(req, res, url, user, cors)) return
 
     if (req.method === 'GET' && url.pathname === '/api/sales/presentation') {
       if (!canAccessSalesPresentation(user)) return json(res, 403, { error: 'présentation commerciale réservée aux administrateurs' }, cors)
@@ -1608,11 +1645,11 @@ async function routeRequest(req, res) {
     if (req.method === 'GET' && url.pathname === '/api/account-manager/orgs') {
       if (user.role !== 'concierge') return json(res,403,{error:'Account Manager requis'},cors)
       const allowedIds = Array.isArray(user.orgIds) ? user.orgIds : []
-      const rows = db.orgs.filter((org)=>allowedIds.includes(org.id) && org.active!==false && (!Array.isArray(user.sectors)||!user.sectors.length||user.sectors.includes(org.sector))).map((org)=>{
-        const diagnostic = db.diagnostics.filter((item)=>item.orgId===org.id).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0] || null
+      const rows = db.orgs.filter((org)=>allowedIds.includes(org.id) && org.active!==false).map((org)=>{
+        const diagnostic = db.diagnostics.filter((item)=>item.orgId===org.id&&item.status!=='brouillon').sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0] || null
         const owner = db.users.find((item)=>CLIENT_ROLES.has(item.role)&&item.orgIds?.includes(org.id))
         const offer = db.offers.filter((item)=>item.orgId===org.id).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0] || null
-        return { id:org.id,name:org.name,sector:org.sector,slug:org.slug,active:org.active!==false,modules:{...DEFAULT_MODULES,...(org.modules||{})},saas:{...DEFAULT_SAAS,...(org.saas||{})},city:org.city||'',contactName:org.contactName||owner?.name||'',contactRole:org.contactRole||'',contactEmail:org.contactEmail||owner?.email||'',contactPhone:org.contactPhone||'',diagnosticStatus:diagnostic?.status||null,restitutionPublished:Boolean(diagnostic&&canClientViewRestitution(diagnostic)),offerStatus:offer?.status||null,missionsCount:db.missions.filter((item)=>item.orgId===org.id).length,needsCount:db.needs.filter((item)=>item.orgId===org.id).length }
+        return { id:org.id,fileId:journeyFileId(org.id),name:org.name,sector:org.sector,slug:org.slug,active:org.active!==false,modules:{...DEFAULT_MODULES,...(org.modules||{})},saas:{...DEFAULT_SAAS,...(org.saas||{})},city:org.city||'',contactName:org.contactName||owner?.name||'',contactRole:org.contactRole||'',contactEmail:org.contactEmail||owner?.email||'',contactPhone:org.contactPhone||'',diagnosticStatus:diagnostic?.status||null,restitutionPublished:Boolean(diagnostic&&canClientViewRestitution(diagnostic)),offerStatus:offer?.status||null,missionsCount:db.missions.filter((item)=>item.orgId===org.id).length,needsCount:db.needs.filter((item)=>item.orgId===org.id).length }
       })
       return json(res,200,rows,cors)
     }
@@ -1658,15 +1695,15 @@ async function routeRequest(req, res) {
       const org=db.orgs.find((o)=>o.id===orgId)
       if(!org||org.active===false)return json(res,404,{error:'entreprise introuvable ou inactive'},cors)
       const collections={}
-      for(const name of ['needs','diagnostics','missions','offers','documents','messages','meetings','quotes','notifications']) collections[name]=(db[name]||[]).filter((item)=>item.orgId===orgId)
-      const registration=db.registrations.filter((r)=>r.orgId===orgId).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]||null
-      return json(res,200,{org:{id:org.id,name:org.name,sector:org.sector,city:org.city||'',contactName:org.contactName||'',contactRole:org.contactRole||'',contactEmail:org.contactEmail||'',contactPhone:org.contactPhone||''},registration,collections},cors)
+      for(const name of ['needs','diagnostics','missions','offers','documents','messages','meetings','quotes','notifications']) collections[name]=(db[name]||[]).filter((item)=>item.orgId===orgId&&item.status!=='brouillon')
+      const registration=journey.publicRegistration(db.registrations.filter((r)=>r.orgId===orgId).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]||null)
+      return json(res,200,{org:{id:org.id,fileId:journeyFileId(org.id),name:org.name,sector:org.sector,city:org.city||'',contactName:org.contactName||'',contactRole:org.contactRole||'',contactEmail:org.contactEmail||'',contactPhone:org.contactPhone||''},registration,collections},cors)
     }
 
     if (req.method === 'GET' && url.pathname === '/api/account-manager/registrations') {
       if (user.role !== 'concierge') return json(res,403,{error:'Account Manager requis'},cors)
       const rows=db.registrations.filter((reg)=>reg.orgId&&canAccessOrg(user,reg.orgId)).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))
-      return json(res,200,rows,cors)
+      return json(res,200,rows.map(journey.publicRegistration),cors)
     }
 
     const conciergeRegistrationAction=url.pathname.match(/^\/api\/account-manager\/registrations\/([^/]+)\/(call|validate-slot)$/)
@@ -1684,12 +1721,12 @@ async function routeRequest(req, res) {
         if (owner) pushNotification({userId:owner.id,orgId:reg.orgId,type:'creneau_valide',title:'Votre créneau est confirmé',message:`Votre rendez-vous du ${reg.appointmentDate||''} ${reg.appointmentSlot||''} est confirmé par votre Account Manager.`})
       }
       saveDb(db); audit('registration.concierge.action',{by:user.id,id:reg.id,action:conciergeRegistrationAction[2]})
-      return json(res,200,{registration:reg},cors)
+      return json(res,200,{registration:journey.publicRegistration(reg)},cors)
     }
 
     if (req.method === 'GET' && url.pathname === '/api/admin/orgs') {
       if (!adminOnly(user, res, cors)) return
-      const rows = db.orgs.map((org) => ({ ...org, modules: { ...DEFAULT_MODULES, ...(org.modules || {}) }, users: db.users.filter((u) => u.orgIds?.includes(org.id)).map(safeUser) }))
+      const rows = db.orgs.map((org) => ({ ...org, fileId: journeyFileId(org.id), modules: { ...DEFAULT_MODULES, ...(org.modules || {}) }, users: db.users.filter((u) => u.orgIds?.includes(org.id)).map(safeUser) }))
       return json(res, 200, rows, cors)
     }
 
@@ -1715,7 +1752,7 @@ async function routeRequest(req, res) {
       if (!adminOnly(user, res, cors)) return
       const rows = db.registrations.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).map((reg) => {
         const concierge = reg.conciergeId ? db.users.find((u) => u.id === reg.conciergeId) : null
-        return { ...reg, concierge: concierge ? safeUser(concierge) : null }
+        return { ...journey.publicRegistration(reg), concierge: concierge ? safeUser(concierge) : null }
       })
       return json(res, 200, rows, cors)
     }
@@ -1732,7 +1769,7 @@ async function routeRequest(req, res) {
       reg.status = 'en_attente_activation'
       pushRegistrationEvent(reg, 'activation_demandee', { byUserId: user.id })
       saveDb(db); audit('registration.approve', { by: user.id, id: reg.id, org: org.id, emailSent: delivery?.sent })
-      return json(res, 200, { registration: reg, organization: org, delivery }, cors)
+      return json(res, 200, { registration: journey.publicRegistration(reg), organization: org, delivery }, cors)
     }
 
     const resendRegistration = url.pathname.match(/^\/api\/admin\/registrations\/([^/]+)\/resend$/)
@@ -1773,7 +1810,7 @@ async function routeRequest(req, res) {
       }
       pushNotification({ userId: concierge.id, orgId: org.id, type: 'nouvelle_entreprise', title: 'Nouvelle entreprise attribuée', message: `${org.name} — ${reg.name} (${reg.sector}). Créneau demandé : ${reg.appointmentDate || '—'} ${reg.appointmentSlot || ''}.` })
       saveDb(db); audit('registration.assign', { by: user.id, id: reg.id, org: org.id, concierge: concierge.id, emailSent: delivery?.sent })
-      return json(res, 200, { registration: reg, organization: org, concierge: safeUser(concierge), delivery }, cors)
+      return json(res, 200, { registration: journey.publicRegistration(reg), organization: org, concierge: safeUser(concierge), delivery }, cors)
     }
 
     const orgAccessRoute = url.pathname.match(/^\/api\/admin\/orgs\/([^/]+)\/access$/)
@@ -1818,7 +1855,7 @@ async function routeRequest(req, res) {
       if (!adminOnly(user,res,cors)) return
       const orgId=adminOrgDataRoute[1]; const org=db.orgs.find((o)=>o.id===orgId); if(!org)return json(res,404,{error:'entreprise introuvable'},cors)
       const collections={}
-      for(const name of ['needs','diagnostics','missions','offers','documents','messages','meetings','quotes','notifications']) collections[name]=(db[name]||[]).filter((item)=>item.orgId===orgId)
+      for(const name of ['needs','diagnostics','missions','offers','documents','messages','meetings','quotes','notifications']) collections[name]=(db[name]||[]).filter((item)=>item.orgId===orgId&&item.status!=='brouillon')
       return json(res,200,{org:{id:org.id,name:org.name},collections},cors)
     }
 
@@ -2022,7 +2059,7 @@ async function routeRequest(req, res) {
         ...db.offers.filter((item) => normalizeOfferStatus(item.status) === 'en_attente_validation' && visible(item.orgId)).map((item) => ({ type: 'offer', ...normalizedOfferRecord(item) })),
         ...db.needsSubscriptions.filter((item) => item.status === 'pending' && visible(item.orgId)).map((item) => ({ type: 'needs', ...needsSubscriptionSummary(item) })),
         ...db.saasSubscriptions.filter((item) => item.status === 'pending' && visible(item.orgId)).map((item) => ({ type: 'saas', ...item })),
-      ].map((item) => ({ ...item, orgName: db.orgs.find((org) => org.id === item.orgId)?.name || '' }))
+      ].map((item) => ({ ...item, fileId: journeyFileId(item.orgId), orgName: db.orgs.find((org) => org.id === item.orgId)?.name || '' }))
         .sort((a, b) => String(b.requestedAt || b.createdAt || '').localeCompare(String(a.requestedAt || a.createdAt || '')))
       return json(res, 200, { requests }, cors)
     }
@@ -2045,6 +2082,9 @@ async function routeRequest(req, res) {
       const org = db.orgs.find((item) => item.id === request.orgId)
       if (!org) return json(res, 404, { error: 'entreprise introuvable' }, cors)
       if (type === 'offer' && decision === 'approve' && activeOfferForOrg(request.orgId)) return json(res, 409, { error: 'une autre offre est déjà active pour cette entreprise', code: 'OFFER_ALREADY_ACCEPTED' }, cors)
+      if (org.journey && type === 'offer' && decision === 'approve') return json(res, 409, { error: 'l’offre de ce client est activée par son commercial, depuis le dossier client', code: 'ACTIVATION_BY_COMMERCIAL' }, cors)
+      if (org.journey && type === 'needs' && decision === 'approve') journey.assertSubscriptionPaid(request)
+      if (type === 'needs' && decision === 'refuse' && request.payments?.length) return json(res, 409, { error: 'un paiement est déjà enregistré pour cet abonnement : il ne peut plus être refusé' }, cors)
       request.decidedAt = now; request.decidedBy = user.id; request.decidedByName = user.name || ''; request.decisionReason = reason || null; request.updatedAt = now
       let missions = []
       if (type === 'offer') {
@@ -2054,16 +2094,7 @@ async function routeRequest(req, res) {
         } else request.status = 'refuse'
       } else if (type === 'needs') {
         if (decision === 'approve') {
-          const previous = activeNeedsSubscriptionForOrg(request.orgId)
-          if (request.requestType === 'change' && previous && previous.id !== request.id) {
-            previous.status = 'cancelled'; previous.cancelledAt = now; previous.updatedAt = now
-            const period = needsPeriodFor(previous); request.periodStart = period.periodStart; request.periodEnd = period.periodEnd
-          } else {
-            request.periodStart = now; request.periodEnd = new Date(Date.now() + NEEDS_SUBSCRIPTION_PERIOD_MS).toISOString()
-          }
-          request.status = 'active'; request.startDate = now; request.approvedAt = now
-          org.modules = { ...(org.modules || {}), besoins: true }
-          notifyNeedsSubscriptionActivated(request, org)
+          activateNeedsSubscription(request, org, user, now)
         } else request.status = 'refused'
       } else {
         if (decision === 'approve') {
@@ -2172,6 +2203,7 @@ async function routeRequest(req, res) {
       }
       db.needsSubscriptions.push(record)
       notifyOrgConcierge(org.id, { type: 'needs_subscription_requested', title: 'Demande d’abonnement Besoins', message: `${org.name} demande la formule ${plan.name}.`, meta: { requestType: 'needs', requestId: record.id, orgId: org.id, planCode: code } })
+      journey.onSubscriptionSelected(org, plan.name)
       saveDb(db)
       audit('needs.subscription.request', { by: user.id, org: org.id, id: record.id, planCode: code, price: plan.price, requestType: 'activation' })
       return json(res, 202, { subscription: needsSubscriptionSummary(record), pendingApproval: true }, cors)
@@ -2227,7 +2259,7 @@ async function routeRequest(req, res) {
 
     if (req.method === 'GET' && url.pathname === '/api/admin/needs/subscriptions') {
       if (!adminOnly(user, res, cors)) return
-      const rows = db.needsSubscriptions.map((item) => ({ ...needsSubscriptionSummary(item), orgName: db.orgs.find((o) => o.id === item.orgId)?.name || '' }))
+      const rows = db.needsSubscriptions.map((item) => ({ ...needsSubscriptionSummary(item), fileId: journeyFileId(item.orgId), orgName: db.orgs.find((o) => o.id === item.orgId)?.name || '' }))
       return json(res, 200, { subscriptions: rows, catalog: needsSubscriptionCatalog() }, cors)
     }
 
@@ -2477,7 +2509,7 @@ async function routeRequest(req, res) {
       if (!requireModuleAccess(user, res, cors, 'diagnostic')) return
       if (!canReadDiagnostics(user)) return json(res, 403, { error: 'rôle non autorisé' }, cors)
       const visible = db.diagnostics
-        .filter((diagnostic) => canAccessOrg(user, diagnostic.orgId))
+        .filter((diagnostic) => canAccessOrg(user, diagnostic.orgId) && diagnostic.status !== 'brouillon')
         .map((diagnostic) => ({ ...serializeDiagnosticFor(user, diagnostic), orgName: diagnostic.orgName || db.orgs.find((org) => org.id === diagnostic.orgId)?.name || '' }))
       audit('diagnostic.read.list', { by: user.id, count: visible.length })
       return json(res, 200, visible, cors)
@@ -2515,6 +2547,8 @@ async function routeRequest(req, res) {
       const org = db.orgs.find((item) => item.id === orgId)
       if (!org) return json(res, 404, { error: 'organisation introuvable' }, cors)
       if (body.sector && body.sector !== org.sector) return json(res, 400, { error: 'secteur différent de celui de l’organisation' }, cors)
+      // Parcours client : l'envoi n'est accepté que si toutes les questions sont répondues.
+      if (org.journey && isClient(user)) return json(res, 201, serializeDiagnosticFor(user, journey.submitDiagnostic(user, org, body.answers)), cors)
       const now = new Date().toISOString()
       const record = { id: `diag-${randomBytes(12).toString('hex')}`, orgId, format: body.format, sector: org.sector, answers: body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers) ? body.answers : {}, status: 'soumis', conciergeRequest: null, conciergeRequestedAt: null, notes: '', questionNotes: {}, questionComments: {}, synthesis: null, analysis: null, publishedAt: null, publishedBy: null, restitutionVisible: true, rendezVousAt: null, restoredAt: null, consent: null, createdBy: user.id, createdAt: now, updatedAt: now }
       db.diagnostics.push(record)
@@ -2648,6 +2682,8 @@ async function routeRequest(req, res) {
       }
       let justPublished = false
       if (body.publishRestitution === true) {
+        const journeyOrg = db.orgs.find((o) => o.id === diagnostic.orgId)?.journey
+        if (journeyOrg) return json(res, 409, { error: 'le rapport de ce client est validé par son commercial, depuis le dossier client', code: 'REPORT_BY_COMMERCIAL' }, cors)
         const analysis = diagnostic.analysis || {}
         const list = (key) => (Array.isArray(analysis[key]) ? analysis[key].filter((item) => typeof item === 'string' && item.trim().length > 0) : [])
         const strengths = list('strengths')
@@ -2781,6 +2817,7 @@ async function routeRequest(req, res) {
         message: `${org.name} a sélectionné l’offre ${item.name} (${new Intl.NumberFormat('fr-FR').format(item.price)} MAD).`,
         meta: { requestType: 'offer', requestId: record.id, offerId: record.id, offerCode: code, orgId: org.id, price: item.price, diagnosticId: diagnostic.id },
       })
+      journey.notifyCommercial(org.id, 'offer_requested', 'Votre client a choisi une offre', `${org.name} souhaite l’offre ${item.name}.`)
       saveDb(db)
       audit('offer.request', { by: user.id, org: org.id, id: record.id, code, price: item.price })
       return json(res, 202, { offer: record, missions: [], pendingApproval: true }, cors)
@@ -2924,7 +2961,7 @@ async function routeRequest(req, res) {
 
     if (req.method === 'GET' && url.pathname === '/api/admin/offers') {
       if (!adminOnly(user, res, cors)) return
-      const rows = db.offers.map((offer) => ({ ...normalizedOfferRecord(offer), orgName: db.orgs.find((o) => o.id === offer.orgId)?.name || '' }))
+      const rows = db.offers.map((offer) => ({ ...normalizedOfferRecord(offer), fileId: journeyFileId(offer.orgId), orgName: db.orgs.find((o) => o.id === offer.orgId)?.name || '' }))
       return json(res, 200, { offers: rows, catalog: OFFER_CODES.map((code) => offerCatalogItem(code)) }, cors)
     }
 
@@ -2939,6 +2976,7 @@ async function routeRequest(req, res) {
         const targetStatus = normalizeOfferStatus(body.status)
         if (!OFFER_STATUSES.has(targetStatus)) return json(res, 400, { error: 'statut d’offre invalide' }, cors)
         if (targetStatus === 'actif' && normalizeOfferStatus(offer.status) !== 'actif' && activeOfferForOrg(offer.orgId)) return json(res, 409, { error: 'une autre offre est déjà active pour cette entreprise', code: 'OFFER_ALREADY_ACCEPTED' }, cors)
+        if (targetStatus === 'actif' && normalizeOfferStatus(offer.status) !== 'actif' && db.orgs.find((o) => o.id === offer.orgId)?.journey) return json(res, 409, { error: 'l’offre de ce client est activée par son commercial, depuis le dossier client', code: 'ACTIVATION_BY_COMMERCIAL' }, cors)
         offer.status = targetStatus
         if (targetStatus === 'actif') {
           offer.acceptedAt = offer.acceptedAt || new Date().toISOString()
@@ -2956,7 +2994,7 @@ async function routeRequest(req, res) {
   } catch (error) {
     const status = error.status || 500
     if (status === 500) audit('server.error', { path: url.pathname, message: String(error.message || error).slice(0, 240) })
-    return json(res, status, { error: status === 500 ? 'erreur serveur' : error.message })
+    return json(res, status, { error: status === 500 ? 'erreur serveur' : error.message, ...(status !== 500 && error.publicCode ? { code: error.publicCode } : {}), ...(error.missing ? { missing: error.missing } : {}) })
   }
 }
 
@@ -2978,7 +3016,7 @@ async function processServerless(req, res) {
     end(JSON.stringify({ error: message }))
   }
   try {
-    loadedCrm = pathname.startsWith('/api/crm/') || /^\/api\/org\/(overview|departments|teams|accounts)/.test(pathname)
+    loadedCrm = pathname.startsWith('/api/crm/') || /^\/api\/(journey\/|org\/(overview|departments|teams|accounts))/.test(pathname)
     const fresh = await loadDb(loadedCrm)
     Object.assign(db, fresh)
     prepareDb()

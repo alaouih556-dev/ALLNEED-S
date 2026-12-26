@@ -30,7 +30,7 @@ type Registration = {
   callStatus?: string
 }
 type Payload = {
-  org: { id: string; name: string; sector: string; city?: string; contactName?: string; contactRole?: string; contactEmail?: string; contactPhone?: string }
+  org: { id: string; fileId?: string | null; name: string; sector: string; city?: string; contactName?: string; contactRole?: string; contactEmail?: string; contactPhone?: string }
   registration?: Registration | null
   collections: Record<string, Item[]>
 }
@@ -83,7 +83,7 @@ function ConciergeCompanyDetail() {
   const diagnostic = newest(data?.collections.diagnostics as Array<Item & { createdAt?: string; publishedAt?: string; restitutionVisible?: boolean }> | undefined)
   const offer = newest(data?.collections.offers as Array<Item & { createdAt?: string }> | undefined)
   const slotPending = isAppointmentPending(registration)
-  const progress = progressOf({ appointmentPending: slotPending, diagnosticStatus: diagnostic?.status ?? null, restitutionPublished: isRestitutionPublished(diagnostic), offerStatus: offer?.status ?? null, missionsCount: data?.collections.missions?.length ?? 0 })
+  const progress = progressOf({ fileId: data?.org.fileId, appointmentPending: slotPending, diagnosticStatus: diagnostic?.status ?? null, restitutionPublished: isRestitutionPublished(diagnostic), offerStatus: offer?.status ?? null, missionsCount: data?.collections.missions?.length ?? 0 })
   const contactName = data?.org.contactName || registration?.name || ''
   const phone = data?.org.contactPhone || registration?.phone || ''
   const email = data?.org.contactEmail || registration?.email || ''
@@ -102,6 +102,7 @@ function ConciergeCompanyDetail() {
             <PageHeader
               title={data.org.name}
               description={[getSectorLabel(data.org.sector) || data.org.sector, data.org.city || 'Ville non renseignée'].join(', ')}
+              actions={data.org.fileId ? <Link to={`/account-manager/dossiers/${data.org.fileId}` as never}><Button size="sm">Ouvrir le dossier client</Button></Link> : undefined}
             />
 
             <section className="am-block" aria-labelledby="am-where">

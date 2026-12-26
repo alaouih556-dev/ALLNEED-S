@@ -237,7 +237,7 @@ export function createOrganization({ db, saveDb, json, readBody, audit, createIn
       assigned: clients.filter((o) => assigned.has(o.id)).length,
       needsOpen: db.needs.filter((n) => !['cloture', 'annule', 'valide'].includes(n.status)).length,
       missions: db.missions.filter((m) => m.status !== 'terminee').length,
-      diagnostics: db.diagnostics.length,
+      diagnostics: db.diagnostics.filter((d) => d.status !== 'brouillon').length,
     }
   }
   function strategyStats() {
@@ -357,7 +357,7 @@ export function createOrganization({ db, saveDb, json, readBody, audit, createIn
         accountManagers: managers.filter((u) => (u.orgIds || []).includes(o.id)).map((u) => u.name || u.email),
         openNeeds: db.needs.filter((n) => n.orgId === o.id && !['cloture', 'annule', 'valide'].includes(n.status)).length,
         missions: db.missions.filter((x) => x.orgId === o.id && x.status !== 'terminee').length,
-        diagnostics: db.diagnostics.filter((d) => d.orgId === o.id).length,
+        diagnostics: db.diagnostics.filter((d) => d.orgId === o.id && d.status !== 'brouillon').length,
       })))
     }
 

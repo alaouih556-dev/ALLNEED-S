@@ -59,6 +59,8 @@ export interface NeedsCatalogItem {
 export type NeedsSubscriptionStatus = 'pending' | 'en_attente_validation' | 'active' | 'suspended' | 'cancelled' | 'expired' | 'refused' | 'refusee'
 
 export interface NeedsSubscriptionSummary {
+  /** Dossier du parcours client, quand l’entreprise en vient (vue équipe). */
+  fileId?: string | null
   id: string
   orgId: string
   planCode: NeedsPlanCode

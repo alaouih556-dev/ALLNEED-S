@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { CalendarClock, CheckCircle2, Clock3, Inbox, Mail, Phone, RefreshCcw, UserPlus, UsersRound } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Select, type Tone } from '@/components/ui'
@@ -209,6 +209,8 @@ function AdminRegistrations() {
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                <Link to={`/admin/dossiers/${item.id}` as never}><Button size="sm" variant="outline">Ouvrir le dossier</Button></Link>
                 {item.status === 'actif' ? (
                   <span className="inline-flex items-center gap-1.5 justify-self-start rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 lg:justify-self-end"><CheckCircle2 size={15} />Compte actif</span>
                 ) : (
@@ -223,6 +225,7 @@ function AdminRegistrations() {
                     {canResend ? <Button size="sm" variant="outline" disabled={busy === item.id} onClick={() => void resend(item.id)}><Mail size={14} />Renvoyer le lien</Button> : null}
                   </div>
                 )}
+                </div>
               </li>
             )
           })}

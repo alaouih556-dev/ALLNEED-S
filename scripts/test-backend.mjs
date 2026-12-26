@@ -1,9 +1,11 @@
+import { QUESTIONNAIRES } from '../backend/diagnostic-questions.mjs'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomBytes, scrypt as scryptCb } from 'node:crypto'
 import { promisify } from 'node:util'
+const soon=(days)=>new Date(Date.now()+days*86400000).toISOString().slice(0,10)
 const scrypt=promisify(scryptCb)
 const dir=mkdtempSync(join(tmpdir(),'allneeds-backend-'))
 const origin='http://127.0.0.1:5176'; const port=8799; const base=`http://127.0.0.1:${port}`
@@ -20,10 +22,12 @@ async function req(path,{method='GET',body,cookie}={}){const r=await fetch(base+
 try{
  await wait()
  let x=await req('/api/auth/login',{method:'POST',body:{email:'admin@test.ma',password:adminPassword}});assert(x.r.status===200,'admin login');const adminCookie=x.cookie
- x=await req('/api/registrations',{method:'POST',body:{orgName:'Riad Test',name:'Salma Test',email:'owner@riad.test',sector:'tourisme',city:'Marrakech',workspaceProfile:'hebergement',appointmentDate:'2026-11-02',appointmentSlot:'10:00 – 11:30'}});assert(x.r.status===201,'registration create');const regId=x.data.id
+ x=await req('/api/registrations',{method:'POST',body:{orgName:'Riad Test',name:'Salma Test',email:'owner@riad.test',sector:'tourisme',city:'Marrakech',workspaceProfile:'hebergement',appointmentDate:soon(3),appointmentSlot:'10:00 – 11:30'}});assert(x.r.status===201,'registration create');const regId=x.data.id
  x=await req(`/api/admin/registrations/${regId}/approve`,{method:'POST',cookie:adminCookie});assert(x.r.status===200,'registration approve');assert(x.data.delivery?.setupUrl,'owner setup link');const orgId=x.data.organization.id
  const ownerToken=new URL(x.data.delivery.setupUrl).searchParams.get('token');x=await req('/api/auth/setup-password',{method:'POST',body:{token:ownerToken,password:'OwnerPassword!2026'}});assert(x.r.status===200,'owner password setup')
  x=await req('/api/auth/login',{method:'POST',body:{email:'owner@riad.test',password:'OwnerPassword!2026'}});assert(x.r.status===200,'owner login');const ownerCookie=x.cookie
+ x=await req('/api/team/invitations',{method:'POST',cookie:ownerCookie,body:{name:'Trop tôt',email:'tot@riad.test',role:'manager',permissions:[]}});assert(x.r.status===403,'team closed before the initial diagnostic')
+ x=await req('/api/journey/me/diagnostic/submit',{method:'POST',cookie:ownerCookie,body:{answers:Object.fromEntries(QUESTIONNAIRES.tourisme.questions.map((q)=>[q.id,{score:3,comment:'',completed:true}]))}});assert(x.r.ok,'initial diagnostic submit')
  x=await req('/api/team/invitations',{method:'POST',cookie:ownerCookie,body:{name:'Manager Test',email:'manager@riad.test',role:'manager',permissions:['actions','missions','team']}});assert(x.r.status===201,'team invitation');const teamToken=new URL(x.data.delivery.setupUrl).searchParams.get('token')
  x=await req('/api/auth/setup-password',{method:'POST',body:{token:teamToken,password:'ManagerPassword!2026'}});assert(x.r.status===200,'team password setup')
  x=await req(`/api/admin/orgs/${orgId}/access`,{method:'PATCH',cookie:adminCookie,body:{modules:{equipe:true}}});assert(x.r.status===200&&x.data.modules.equipe===true,'equipe module enable')
@@ -37,7 +41,7 @@ try{
  x=await req('/api/needs',{cookie:ownerCookie});assert(x.r.status===403&&x.data.code==='ACCESS_DISABLED','module enforced server side')
  x=await req(`/api/admin/orgs/${orgId}/access`,{method:'PATCH',cookie:adminCookie,body:{active:false}});assert(x.r.status===200,'org disable')
  x=await req('/api/auth/login',{method:'POST',body:{email:'owner@riad.test',password:'OwnerPassword!2026'}});assert(x.r.status===403&&x.data.code==='ACCOUNT_DISABLED','disabled org cannot login')
- const spam=[];for(let i=0;i<6;i++){x=await req('/api/registrations',{method:'POST',body:{orgName:`Spam ${i}`,name:'S',email:`spam${i}@x.test`,sector:'sante',appointmentDate:'2026-12-20',appointmentSlot:'10:00'}});spam.push(x.r.status)}
+ const spam=[];for(let i=0;i<6;i++){x=await req('/api/registrations',{method:'POST',body:{orgName:`Spam ${i}`,name:'S',email:`spam${i}@x.test`,sector:'sante',appointmentDate:soon(4+i),appointmentSlot:'10:00 – 11:30'}});spam.push(x.r.status)}
  assert(spam.includes(429)&&spam.lastIndexOf(429)===spam.length-1,`registration flood limited (${spam.join(',')})`)
  console.log('OK backend: inscription -> validation -> mot de passe -> équipe -> concierge -> SaaS/modules -> désactivation')
 } finally { child.kill('SIGTERM'); rmSync(dir,{recursive:true,force:true}) }

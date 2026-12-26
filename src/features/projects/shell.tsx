@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Bell, Check, CircleDot } from 'lucide-react'
 import { AppShell } from '@/components/layouts'
 import { Badge, Button } from '@/components/ui'
@@ -8,6 +8,7 @@ import { useAuth, type AuthUser } from '@/features/auth/AuthContext'
 import { CrmProvider } from '@/features/crm/core'
 import { OrgProvider } from '@/features/organization/core'
 import { apiRequest } from '@/lib/accompagnement'
+import { noticePath, type JourneyNotice } from '@/features/journey/JourneyNotices'
 import { cn } from '@/lib/utils'
 import { formatDateTime, STATUS_LABEL, STATUS_TONE, type WebsiteEvent, type WebsiteStatus } from './api'
 
@@ -49,53 +50,27 @@ export function Timeline({ events }: { events: WebsiteEvent[] }) {
   )
 }
 
-type Notice = { id: string; type: string; title: string; message: string; readAt: string | null; createdAt: string; meta?: { requestId?: string } }
-
-/** Notifications des sites web, enregistrées côté serveur pour le compte connecté. */
 /** Raccourci vers une autre boîte de notifications (ex. le CRM), fusionné dans la même cloche. */
 export type ExtraNotices = { label: string; unread: number; to: string }
 
-export function ProjectBell({ extra }: { extra?: ExtraNotices } = {}) {
+/** Notifications du compte connecté, enregistrées côté serveur. Celles du CRM gardent leur propre page. */
+export function ProjectBell({ notices, onRead, extra }: { notices: JourneyNotice[]; onRead: (id: string) => void; extra?: ExtraNotices }) {
   const auth = useAuth()
   const navigate = useNavigate()
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const [items, setItems] = useState<Notice[]>([])
   const [open, setOpen] = useState(false)
   const tools = auth.user?.tools
-  const enabled = Boolean(tools?.websites || tools?.developer || tools?.websiteAdmin)
-
-  const load = useCallback(async () => {
-    if (!enabled) return
-    try {
-      const rows = await apiRequest<Notice[]>('/api/notifications')
-      setItems(rows.filter((row) => row.type.startsWith('website.')).slice(0, 15))
-    } catch { /* la cloche reste vide si le service ne répond pas */ }
-  }, [enabled])
-
-  useEffect(() => {
-    void load()
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 60_000)
-    return () => window.clearInterval(timer)
-  }, [load, pathname])
-
-  const extraLink = extra ? (
-    <Link to={extra.to as never} className="an-icon-btn relative" aria-label={`Notifications${extra.unread ? ` (${extra.unread} non lues)` : ''}`}>
-      <Bell size={17} />
-      {extra.unread ? <span className="crm-bell-count">{extra.unread > 99 ? '99+' : extra.unread}</span> : null}
-    </Link>
-  ) : null
-  // Sans outil Sites web : seule l'autre boîte existe, la cloche y mène directement.
-  if (!enabled) return extraLink
+  const items = notices.filter((row) => !row.type.startsWith('crm.')).slice(0, 20)
   const unread = items.filter((item) => !item.readAt).length + (extra?.unread ?? 0)
   const base = tools?.websiteAdmin ? '/admin/sites-web' : tools?.developer ? '/developpeur/sites-web' : '/sites-web'
 
-  const openNotice = async (item: Notice) => {
+  const openNotice = (item: JourneyNotice) => {
     setOpen(false)
     if (!item.readAt) {
-      setItems((rows) => rows.map((row) => (row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row)))
-      await apiRequest(`/api/notifications/${item.id}/read`, { method: 'POST' }).catch(() => undefined)
+      onRead(item.id)
+      void apiRequest(`/api/notifications/${item.id}/read`, { method: 'POST' }).catch(() => undefined)
     }
-    if (item.meta?.requestId) void navigate({ to: `${base}/${item.meta.requestId}` as never })
+    const to = item.type.startsWith('website.') ? (item.meta?.requestId ? `${base}/${item.meta.requestId}` : null) : noticePath(item, auth.user?.role)
+    if (to) void navigate({ to: to as never })
   }
 
   return (
@@ -116,9 +91,8 @@ export function ProjectBell({ extra }: { extra?: ExtraNotices } = {}) {
                 <small>Ouvrir</small>
               </Link>
             ) : null}
-            {extra && items.length ? <p className="pj-bell-section">Sites web</p> : null}
             {items.length ? items.map((item) => (
-              <button key={item.id} type="button" role="menuitem" className={cn('pj-bell-item', !item.readAt && 'is-unread')} onClick={() => void openNotice(item)}>
+              <button key={item.id} type="button" role="menuitem" className={cn('pj-bell-item', !item.readAt && 'is-unread')} onClick={() => openNotice(item)}>
                 <strong>{item.title}</strong>
                 <span>{item.message}</span>
                 <small>{formatDateTime(item.createdAt)}</small>

@@ -5,7 +5,7 @@ import { ClipboardList, FileSearch, Handshake, Send } from 'lucide-react'
  * Partagé par l'accueil et la fiche entreprise pour qu'ils disent toujours la même chose.
  */
 export type StepNumber = 1 | 2 | 3 | 4
-export type JourneyInput = { diagnosticStatus?: string | null; restitutionPublished?: boolean; offerStatus?: string | null; missionsCount?: number; appointmentPending?: boolean }
+export type JourneyInput = { diagnosticStatus?: string | null; restitutionPublished?: boolean; offerStatus?: string | null; missionsCount?: number; appointmentPending?: boolean; /** Dossier du parcours client : rapport et offre sont alors validés par le commercial. */ fileId?: string | null }
 export type Progress = { step: StepNumber; yourTurn: boolean; status: string; next: 'confirm' | 'remind' | 'read' | 'propose' | 'approve' | null }
 
 export const DIAG_TO_ANALYSE = new Set(['soumis', 'en_analyse', 'pret_a_valider'])
@@ -29,6 +29,14 @@ export function isAppointmentPending(r?: { appointmentStatus?: string; status?: 
 
 /** Où en est l'entreprise, et qui doit agir : vous, ou le client. Anciens statuts d'offre acceptés. */
 export function progressOf(org: JourneyInput): Progress {
+  const p = stepOf(org)
+  if (!org.fileId || !p.next || !(p.next in BY_COMMERCIAL)) return p
+  return { ...p, yourTurn: false, status: BY_COMMERCIAL[p.next as keyof typeof BY_COMMERCIAL], next: null }
+}
+
+const BY_COMMERCIAL = { read: 'Le commercial approfondit le diagnostic', propose: 'Le client choisit son offre', approve: 'Le commercial active l’offre choisie' }
+
+function stepOf(org: JourneyInput): Progress {
   const offer = org.offerStatus === 'acceptee' ? 'actif' : org.offerStatus === 'selectionnee' ? 'en_attente_validation' : org.offerStatus === 'disponible' ? 'draft' : org.offerStatus
   if (offer === 'suspendu') return { step: 4, yourTurn: false, status: 'Accompagnement en pause', next: null }
   if (offer === 'actif' || (org.missionsCount ?? 0) > 0) return { step: 4, yourTurn: false, status: 'Accompagnement en cours', next: null }

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
+import type { JourneyAccess } from '@/features/journey/useJourney'
+
 export interface AuthUser {
   id: string
   email: string
@@ -21,7 +23,7 @@ export interface AuthUser {
   sectors?: Array<'sante' | 'enseignement' | 'tourisme'>
   /** Secteur choisi sur le site public, mémorisé sur le compte. */
   publicSector?: string | null
-  organization?: { id:string; name:string; slug:string; sector?:string; city?:string; kind?:string; size?:string; contactName?:string; contactRole?:string; contactEmail?:string; contactPhone?:string; concierge?: { name:string; email:string } | null; active:boolean; modules:Record<string,boolean>; saas?: { subscriptionActive?:boolean; enabled?:boolean; startDate?:string|null; endDate?:string|null; plan?:string|null } | null } | null
+  organization?: { access?: JourneyAccess; id:string; name:string; slug:string; sector?:string; city?:string; kind?:string; size?:string; contactName?:string; contactRole?:string; contactEmail?:string; contactPhone?:string; concierge?: { name:string; email:string } | null; active:boolean; modules:Record<string,boolean>; saas?: { subscriptionActive?:boolean; enabled?:boolean; startDate?:string|null; endDate?:string|null; plan?:string|null } | null } | null
 }
 
 type AuthState = {

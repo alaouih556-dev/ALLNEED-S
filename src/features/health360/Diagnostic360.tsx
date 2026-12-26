@@ -5,7 +5,10 @@ import { HeroLogo } from '@/components/HeroLogo';
 import type { DiagnosticQuestion } from './diagnosticData';
 import { PACKS, type SectorKey, type SectorPack } from './packs';
 
-type Answer={score:number;comment:string;completed:boolean};
+/** picked : le client a choisi une réponse à l'instant, avant de passer à la suite. */
+type Answer={score:number;comment:string;completed:boolean;picked?:boolean};
+/** Réponses enregistrées sur le compte du client (serveur), jamais dans le navigateur. */
+export interface ServerAnswers{answers:Record<string,Answer>;status:string;onChange:(answers:Record<string,Answer>)=>void}
 type Charge={supplier:string;annual:string;renewal:string;notice:string;compared:string;saving:string};
 type Follow={deadline:string;action:string;indicator:string;owner:string;status:string;date:string};
 type Adequation={score:number;comment:string};
@@ -31,16 +34,20 @@ const empty=(sectorKey: SectorKey,defaults:{structure?:string;contact?:string}={
 function load(sectorKey: SectorKey,defaults:{structure?:string;contact?:string}={}){try{const v=JSON.parse(localStorage.getItem('allneeds.diagnostic360.v51.'+sectorKey)||'null');if(!v||!v.meta||!v.answers)return empty(sectorKey,defaults);const base=empty(sectorKey,defaults);const answers=Object.fromEntries(PACKS[sectorKey].questions.map(q=>{const old=v.answers[q.id]||base.answers[q.id];return[q.id,{...base.answers[q.id],...old,completed:old.completed??old.score>0}]}));const structure=!v.meta.structure||v.meta.structure===PLACEHOLDER_STRUCTURE?base.meta.structure:v.meta.structure;const contact=v.meta.contact||base.meta.contact;return{...base,...v,meta:{...base.meta,...v.meta,structure,contact,format:'Complet'},answers}}catch{return empty(sectorKey,defaults)}}
 const fmt=(n:number)=>Number.isFinite(n)?Math.round(n*10)/10:0;
 
-export function Diagnostic360({sector='sante', audience='client', readOnly=false, onCompleted, organizationName, contactName}: {sector?: SectorKey; audience?: 'client'|'staff'; readOnly?: boolean; onCompleted?: () => void; organizationName?: string; contactName?: string}){
+function loadServer(sectorKey:SectorKey,defaults:{structure?:string;contact?:string},server:ServerAnswers):DiagnosticState{const base=empty(sectorKey,defaults);const known=Object.keys(server.answers).length>0;return{...base,meta:{...base.meta,started:known,accepted:known},answers:{...base.answers,...server.answers}}}
+
+export function Diagnostic360({sector='sante', audience='client', readOnly=false, onCompleted, organizationName, contactName, server}: {server?:ServerAnswers; sector?: SectorKey; audience?: 'client'|'staff'; readOnly?: boolean; onCompleted?: () => void; organizationName?: string; contactName?: string}){
  const pack = PACKS[sector] as SectorPack;
  const STAFF = audience==='staff';
  const STORAGE_KEY = 'allneeds.diagnostic360.v51.'+sector;
- const [data,setData]=useState<DiagnosticState>(()=>load(sector as SectorKey,{structure:organizationName,contact:contactName})),[tab,setTab]=useState<'cadre'|'questions'|'synthese'|'suivi'|'adequation'>('cadre'),[questionIndex,setQuestionIndex]=useState<number|null>(null);
+ const [data,setData]=useState<DiagnosticState>(()=>server?loadServer(sector as SectorKey,{structure:organizationName,contact:contactName},server):load(sector as SectorKey,{structure:organizationName,contact:contactName})),[tab,setTab]=useState<'cadre'|'questions'|'synthese'|'suivi'|'adequation'>(()=>server&&Object.keys(server.answers).length?'questions':'cadre'),[questionIndex,setQuestionIndex]=useState<number|null>(null);
  const [saveError,setSaveError]=useState('');
- const persist=(next:DiagnosticState)=>{setData(next);if(!readOnly)localStorage.setItem(STORAGE_KEY,JSON.stringify(next))};
+ const persist=(next:DiagnosticState)=>{setData(next);if(readOnly)return;if(server){if(next.answers!==data.answers)server.onChange(next.answers)}else localStorage.setItem(STORAGE_KEY,JSON.stringify(next))};
  const updateMeta=(k:keyof DiagnosticState['meta'],v:any)=>{if(readOnly)return;persist({...data,meta:{...data.meta,[k]:v}})};
- const setAnswer=(id:string,k:'score'|'comment',v:string|number)=>{if(readOnly)return;const answer=data.answers[id];const updated:Answer=k==='score'?{...answer,score:Number(v)}:{...answer,comment:String(v)};persist({...data,answers:{...data.answers,[id]:updated}})};
- const visibleQuestions=pack.questions;
+ const setAnswer=(id:string,k:'score'|'comment',v:string|number)=>{if(readOnly)return;const answer=data.answers[id];const updated:Answer=k==='score'?{...answer,score:Number(v),picked:true}:{...answer,comment:String(v)};persist({...data,answers:{...data.answers,[id]:updated}})};
+ // Le client ne voit que les questions dont le texte est validé.
+ const visibleQuestions=STAFF?pack.questions:pack.questions.filter(q=>!q.pending);
+ const volets=pack.volets.filter(v=>visibleQuestions.some(q=>Number(q.id[0])===v.id));
  const answeredCount=visibleQuestions.filter(q=>(data.answers[q.id]?.score||0)>0).length;
  const questionsTotal=visibleQuestions.length;
  const treatedCount=visibleQuestions.filter(q=>data.answers[q.id]?.completed).length;
@@ -52,7 +59,8 @@ export function Diagnostic360({sector='sante', audience='client', readOnly=false
  const axeTreated=axeQuestions.filter(q=>data.answers[q.id]?.completed).length;
  const axeTotal=axeQuestions.length;
  const revealQuestion=()=>document.querySelector('.question-flow')?.scrollIntoView({behavior:'smooth',block:'start'});
- const continueQuestion=()=>{if(readOnly||!currentQuestion)return;const next={...data,answers:{...data.answers,[currentQuestion.id]:{...data.answers[currentQuestion.id],completed:true}}};try{persist(next)}catch{setSaveError('Enregistrement impossible pour le moment. Vérifiez votre navigateur puis réessayez.');return}setSaveError('');if(currentQuestionIndex<questionsTotal-1){setQuestionIndex(currentQuestionIndex+1);revealQuestion()}else if(STAFF)setTab('synthese');else onCompleted?.()};
+ const chosen=STAFF||Boolean(currentQuestion&&(data.answers[currentQuestion.id]?.picked||data.answers[currentQuestion.id]?.completed||data.answers[currentQuestion.id]?.score));
+ const continueQuestion=()=>{if(readOnly||!currentQuestion||!chosen)return;const next={...data,answers:{...data.answers,[currentQuestion.id]:{...data.answers[currentQuestion.id],completed:true}}};try{persist(next)}catch{setSaveError('Enregistrement impossible pour le moment. Vérifiez votre navigateur puis réessayez.');return}setSaveError('');if(currentQuestionIndex<questionsTotal-1){setQuestionIndex(currentQuestionIndex+1);revealQuestion()}else if(STAFF)setTab('synthese');else onCompleted?.()};
  const previousQuestion=()=>{setQuestionIndex(Math.max(0,currentQuestionIndex-1));revealQuestion()};
  const startDiagnostic=()=>{if(readOnly||!data.meta.accepted||!data.meta.consentAt)return;persist({...data,meta:{...data.meta,started:true}});setTab('questions')};
  useEffect(()=>{
@@ -67,7 +75,7 @@ export function Diagnostic360({sector='sante', audience='client', readOnly=false
  const availableTabs=STAFF?allTabs:allTabs.filter(([id])=>id==='cadre'||id==='questions');
  const visibleTabs=!data.meta.started?availableTabs.filter(([id])=>id==='cadre'):questionsComplete?availableTabs:availableTabs.filter(([id])=>id==='cadre'||id==='questions');
  return <section className="diag360">
-  <div className="diag-hero"><HeroLogo /><div className="diag-hero-copy"><span className="eyebrow">DIAGNOSTIC 360° · {pack.labelUpper}</span><h2>Repérons ensemble vos priorités.</h2><p>Un premier échange ciblé pour comprendre votre situation et décider de la suite avec votre Account Manager.</p>{data.meta.structure?<span className="dg-hero-chip"><Building2 size={14}/>{data.meta.structure}</span>:null}</div>{data.meta.started?<div className="diag-summary"><strong>{treatedCount}/{questionsTotal}</strong><span>questions parcourues</span><small>Enregistré automatiquement</small></div>:<div className="dg-hero-facts"><span><b>{questionsTotal}</b>questions</span><span><b>{pack.volets.length}</b>axes</span><span><b>≈ 2 h 15</b>au total</span></div>}</div>
+  <div className="diag-hero"><HeroLogo /><div className="diag-hero-copy"><span className="eyebrow">DIAGNOSTIC 360° · {pack.labelUpper}</span><h2>Repérons ensemble vos priorités.</h2><p>Un premier échange ciblé pour comprendre votre situation et décider de la suite avec votre Account Manager.</p>{data.meta.structure?<span className="dg-hero-chip"><Building2 size={14}/>{data.meta.structure}</span>:null}</div>{data.meta.started?<div className="diag-summary"><strong>{treatedCount}/{questionsTotal}</strong><span>questions parcourues</span><small>Enregistré automatiquement</small></div>:<div className="dg-hero-facts"><span><b>{questionsTotal}</b>questions</span><span><b>{volets.length}</b>axes</span><span><b>≈ 2 h 15</b>au total</span></div>}</div>
   {data.meta.started?<><div className="diag-progress-head"><strong>{questionsComplete?'Diagnostic prêt pour la synthèse':`Diagnostic en cours · ${treatedCount}/${questionsTotal} questions parcourues`}</strong><span>{questionsComplete?'Vous pouvez désormais relire vos réponses et transmettre votre diagnostic.':'Vous pouvez revenir à une question précédente. Votre progression est enregistrée automatiquement.'}</span></div><div className="diag-tabs">{visibleTabs.map(([id,label])=><button key={id} disabled={readOnly} className={tab===id?'active':''} onClick={()=>setTab(id)}>{id==='questions'?`${treatedCount}/${questionsTotal} · Questions`:label}</button>)}</div></>:null}
 
   {tab==='cadre'&&<div className="dg-intro">
@@ -85,7 +93,7 @@ export function Diagnostic360({sector='sante', audience='client', readOnly=false
      <p className="dg-note"><ShieldAlert size={14}/>Aucune donnée nominative de patient, d’élève ou de voyageur n’est nécessaire. Le diagnostic ne remplace pas un avis professionnel spécialisé.</p>
     </section>
     <section className="dg-card dg-start">
-     <header className="dg-card-head"><span className="dg-step">3</span><div><h3>{data.meta.started?'Reprendre le questionnaire':'Confirmer et commencer'}</h3><p>Répondez à votre rythme, une question après l’autre. Vos réponses sont enregistrées dans ce navigateur.</p></div></header>
+     <header className="dg-card-head"><span className="dg-step">3</span><div><h3>{data.meta.started?'Reprendre le questionnaire':'Confirmer et commencer'}</h3><p>Répondez à votre rythme, une question après l’autre. {server?'Vos réponses sont enregistrées sur votre compte : vous les retrouvez à chaque connexion.':'Vos réponses sont enregistrées dans ce navigateur.'}</p></div></header>
      <label className={`dg-consent ${data.meta.accepted?'is-checked':''}`}><input type="checkbox" disabled={readOnly} checked={data.meta.accepted} onChange={e=>{const on=e.target.checked;persist({...data,meta:{...data.meta,accepted:on,consentAt:on?new Date().toISOString():'',consentBy:on?(data.meta.decider||data.meta.contact||'décideur'):'',consentVersion:on?'grille-360-v5.1':''}})}}/><span>J’ai compris le cadre de cet échange et je confirme pouvoir commencer le diagnostic.</span></label>
      <div className="dg-start-row">
       <button type="button" className="dg-primary" disabled={!(data.meta.accepted&&Boolean(data.meta.consentAt)&&!readOnly)} onClick={startDiagnostic}>{data.meta.started?'Reprendre le questionnaire':'Commencer le diagnostic'}<ArrowRight size={16}/></button>
@@ -97,27 +105,27 @@ export function Diagnostic360({sector='sante', audience='client', readOnly=false
     <section className="dg-card">
      <h3 className="dg-aside-title">Comment ça se passe</h3>
      <ol className="dg-flow">
-      <li><span><ClipboardCheck size={16}/></span><div><strong>Vous répondez</strong><small>{questionsTotal} questions réparties en {pack.volets.length} axes. Vous pouvez faire des pauses.</small></div></li>
+      <li><span><ClipboardCheck size={16}/></span><div><strong>Vous répondez</strong><small>{questionsTotal} questions réparties en {volets.length} axes. Vous pouvez faire des pauses.</small></div></li>
       <li><span><Send size={16}/></span><div><strong>Vous envoyez</strong><small>Relisez la synthèse puis transmettez-la à ALLNEEDS.</small></div></li>
-      <li><span><Stethoscope size={16}/></span><div><strong>Votre Account Manager analyse</strong><small>Rapport, priorités et recommandations publiés dans votre espace.</small></div></li>
+      <li><span><Stethoscope size={16}/></span><div><strong>Votre commercial approfondit</strong><small>Il reprend vos réponses avec vous, puis valide votre rapport.</small></div></li>
      </ol>
-     <ul className="dg-axes">{pack.volets.map(v=><li key={v.id}><b>{v.id}</b>{v.title}</li>)}</ul>
+     <ul className="dg-axes">{volets.map(v=><li key={v.id}><b>{v.id}</b>{v.title}</li>)}</ul>
     </section>
     <section className="dg-card dg-card-soft">
-     <small className="dg-kicker">SI UN APPROFONDISSEMENT EST UTILE</small>
-     <p className="dg-soft-title">Le diagnostic complet sera proposé par votre Account Manager après cet échange.</p>
-     <p className="dg-soft-text">Il représente environ 6 h 45 sur plusieurs séances. Vous recevrez d’abord le périmètre, le calendrier et le tarif. Rien ne commence sans votre accord.</p>
+     <small className="dg-kicker">APRÈS VOTRE DIAGNOSTIC</small>
+     <p className="dg-soft-title">Votre commercial reprend ces questions avec vous pendant le rendez-vous.</p>
+     <p className="dg-soft-text">Il précise vos réponses, puis prépare votre rapport : résultats, priorités et recommandations.</p>
     </section>
    </aside>
   </div>}
 
    {tab==='questions'&&currentQuestion&&<div className="question-flow">
-     <div className="question-flow-progress"><div><span>Axe {currentVoletId}/{pack.volets.length} · Question {currentQuestionIndex+1} sur {questionsTotal}</span><strong>{treatedCount} parcourue{treatedCount>1?'s':''} · {answeredCount} notée{answeredCount>1?'s':''}</strong></div><div className="question-progress-track" role="progressbar" aria-label="Progression globale du questionnaire" aria-valuemin={0} aria-valuemax={questionsTotal} aria-valuenow={treatedCount}><span style={{width:`${questionsTotal?treatedCount/questionsTotal*100:0}%`}}/></div><div className="question-progress-track" role="progressbar" aria-label="Progression de l’axe en cours" aria-valuemin={0} aria-valuemax={axeTotal} aria-valuenow={axeTreated}><span style={{width:`${axeTotal?axeTreated/axeTotal*100:0}%`}}/></div><small>Axe {currentVoletId} · {pack.volets.find(v=>v.id===currentVoletId)?.title} — {axeTreated}/{axeTotal} répondues dans cet axe</small></div>
+     <div className="question-flow-progress"><div><span>Axe {currentVoletId}/{volets.length} · Question {currentQuestionIndex+1} sur {questionsTotal}</span><strong>{treatedCount} parcourue{treatedCount>1?'s':''} · {answeredCount} notée{answeredCount>1?'s':''}</strong></div><div className="question-progress-track" role="progressbar" aria-label="Progression globale du questionnaire" aria-valuemin={0} aria-valuemax={questionsTotal} aria-valuenow={treatedCount}><span style={{width:`${questionsTotal?treatedCount/questionsTotal*100:0}%`}}/></div><div className="question-progress-track" role="progressbar" aria-label="Progression de l’axe en cours" aria-valuemin={0} aria-valuemax={axeTotal} aria-valuenow={axeTreated}><span style={{width:`${axeTotal?axeTreated/axeTotal*100:0}%`}}/></div><small>Axe {currentVoletId} · {pack.volets.find(v=>v.id===currentVoletId)?.title} — {axeTreated}/{axeTotal} répondues dans cet axe</small></div>
      <QuestionCard q={currentQuestion} a={data.answers[currentQuestion.id]} onChange={setAnswer} readOnly={readOnly} staff={STAFF}/>
      {questionsComplete&&<div className="question-flow-complete"><CheckCircle2 size={18}/> Toutes les questions ont été parcourues. {answeredCount<questionsTotal?`${questionsTotal-answeredCount} point${questionsTotal-answeredCount>1?'s':''} sans note ${questionsTotal-answeredCount>1?'seront exclus':'sera exclu'} du calcul.`:'Vous pouvez passer à la synthèse.'}</div>}
      <div className="question-flow-footer">
        {saveError?<p className="question-flow-error" role="alert">{saveError}</p>:null}
-       <div className="question-flow-controls"><button className="question-back" onClick={previousQuestion} disabled={currentQuestionIndex===0}>← Précédent</button><span>Enregistré automatiquement</span><button className="question-next" onClick={continueQuestion} disabled={readOnly}>{currentQuestionIndex===questionsTotal-1?'Terminer':'Suivant'} <span aria-hidden="true">→</span></button></div>
+       <div className="question-flow-controls"><button className="question-back" onClick={previousQuestion} disabled={currentQuestionIndex===0}>← Précédent</button><span role="status">{!chosen?'Choisissez une réponse pour continuer':server?server.status:'Enregistré automatiquement'}</span><button className="question-next" onClick={continueQuestion} disabled={readOnly||!chosen}>{currentQuestionIndex===questionsTotal-1?'Terminer':'Suivant'} <span aria-hidden="true">→</span></button></div>
      </div>
    </div>}
 
@@ -156,7 +164,7 @@ export function Diagnostic360({sector='sante', audience='client', readOnly=false
 }
 
 function QuestionCard({q,a,onChange,readOnly=false,staff=false}:{q:DiagnosticQuestion;a:Answer;onChange:(id:string,k:'score'|'comment',v:string|number)=>void;readOnly?:boolean;staff?:boolean}){
- const score=a?.score||0;
+ const score=a?.score||0,unknown=score===0&&(staff||Boolean(a?.picked||a?.completed));
  return <article className={`question-card question-card-guided ${q.besoinAcces?'access-need':''}`}>
   <div className="question-top question-top-guided">
    <span className="qid">{q.id}</span>
@@ -164,7 +172,7 @@ function QuestionCard({q,a,onChange,readOnly=false,staff=false}:{q:DiagnosticQue
   </div>
   <fieldset className="answer-options" disabled={readOnly}><legend>Quelle situation décrit le mieux votre établissement ?</legend>
    <div className="answer-options-grid">
-    <button type="button" disabled={readOnly} aria-pressed={score===0} className={score===0?'selected':''} onClick={()=>onChange(q.id,'score',0)}><span className="answer-number">—</span><span><strong>Je ne sais pas encore</strong><small>À vérifier plus tard, sans note</small></span>{score===0&&<span className="answer-check">✓</span>}</button>
+    <button type="button" disabled={readOnly} aria-pressed={unknown} className={unknown?'selected':''} onClick={()=>onChange(q.id,'score',0)}><span className="answer-number">—</span><span><strong>Je ne sais pas encore</strong><small>À vérifier plus tard, sans note</small></span>{unknown&&<span className="answer-check">✓</span>}</button>
     {q.levels.map((label,i)=><button type="button" disabled={readOnly} aria-pressed={score===i+1} className={score===i+1?'selected':''} key={i} onClick={()=>onChange(q.id,'score',i+1)}><span className="answer-number">{i+1}</span><span><strong>{label}</strong></span>{score===i+1&&<span className="answer-check">✓</span>}</button>)}
    </div>
   </fieldset>

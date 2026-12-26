@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, ArrowRight, Building2, Clock3, MapPin, Phone, Sprout, TrendingUp, Video, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Building2, MapPin, Phone, Sprout, TrendingUp, Video, type LucideIcon } from 'lucide-react'
 import { ACCESS_OFFERS } from '@/data/catalog'
 import { AuthLayout } from '@/components/AuthLayout'
 import { Note } from '@/components/marketing'
+import { SlotPicker } from '@/features/journey/SlotPicker'
 import { Checkbox, Field, Input } from '@/components/ui'
 import { SECTORS_CONFIG, getSector, type SectorSlug } from '@/lib/sectors'
 import { onSectorChange, readSelectedSector, selectSector } from '@/lib/sector-filter'
 import { SECTOR_UI, assessmentFor, getExperience, type AssessmentQuestion } from '@/sectors'
 import type { AccessTier } from '@/types'
+import { dayLong } from '@/features/journey/core'
 
 export const Route = createFileRoute('/inscription')({
   validateSearch: (search: Record<string, unknown>): { offre?: AccessTier; secteur?: SectorSlug } => {
@@ -37,7 +39,6 @@ function assessmentPayload(questions: AssessmentQuestion[], answers: Answers) {
     return { id: question.id, question: question.label.fr, kind: question.kind, values, labels: values.map((value) => question.options.find((option) => option.value === value)?.label.fr ?? value) }
   })
 }
-const APPOINTMENT_SLOTS = ['09:00 – 10:30', '10:00 – 11:30', '14:00 – 15:30', '16:00 – 17:30']
 
 type Situation = 'entreprise_existante' | 'creation' | 'investisseur'
 type Format = 'sur_site' | 'visio' | 'telephone'
@@ -61,12 +62,11 @@ function InscriptionPage() {
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [form, setForm] = useState({
-    situation: 'entreprise_existante' as Situation, org: '', kind: '', sector: (sectorFromUrl ?? '') as SectorSlug | '', workspaceProfile: sectorFromUrl ? getSector(sectorFromUrl)!.establishmentTypes[0].value : '', city: '', size: '',
-    name: '', role: '', email: '', phone: '', appointmentDate: '', appointmentSlot: APPOINTMENT_SLOTS[0], appointmentFormat: 'visio' as Format, accept: false,
+    situation: 'entreprise_existante' as Situation, org: '', sector: (sectorFromUrl ?? '') as SectorSlug | '', city: '',
+    name: '', role: '', email: '', phone: '', appointmentDate: '', appointmentSlot: '', appointmentFormat: 'visio' as Format, accept: false,
   })
   const [answers, setAnswers] = useState<Answers>({})
   const [error, setError] = useState('')
-  const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
   const stepperRef = useRef<HTMLDivElement>(null)
   const firstRender = useRef(true)
@@ -81,7 +81,7 @@ function InscriptionPage() {
   // Secteur déjà choisi sur le site : on n'affiche que celui-ci (avec « Changer »), pas toute la liste.
   const [pickingSector, setPickingSector] = useState(!sectorFromUrl)
   function setSector(sector: SectorSlug, remember = true) {
-    setForm((v) => (v.sector === sector ? v : { ...v, sector, workspaceProfile: getSector(sector)!.establishmentTypes[0].value }))
+    setForm((v) => (v.sector === sector ? v : { ...v, sector }))
     setPickingSector(false)
     if (remember) selectSector(sector)
   }
@@ -109,7 +109,7 @@ function InscriptionPage() {
     if (current === 0 && !form.org.trim()) return 'Indiquez le nom de votre établissement.'
     if (current === 1 && questions.some((question) => question.required && !answered(answers[question.id]))) return SECTOR_UI.assessment.required.fr
     if (current === 2 && (!form.name.trim() || !form.email.includes('@'))) return 'Nom et adresse e-mail valides sont nécessaires.'
-    if (current === 3 && !form.appointmentDate) return 'Choisissez la date de votre rendez-vous.'
+    if (current === 3 && (!form.appointmentDate || !form.appointmentSlot)) return 'Choisissez un créneau pour votre rendez-vous.'
     if (current === 4 && !form.accept) return 'Vous devez accepter les conditions.'
     return ''
   }
@@ -120,37 +120,24 @@ function InscriptionPage() {
     try {
       const response = await fetch('/api/registrations', {
         method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ orgName: form.org, name: form.name, email: form.email, phone: form.phone, sector: form.sector, city: form.city, workspaceProfile: form.workspaceProfile, appointmentDate: form.appointmentDate, appointmentSlot: form.appointmentSlot, assessment: assessmentPayload(questions, answers) }),
+        body: JSON.stringify({ orgName: form.org, name: form.name, email: form.email, phone: form.phone, sector: form.sector, city: form.city, contactRole: form.role, situation: form.situation, appointmentFormat: form.appointmentFormat, appointmentDate: form.appointmentDate, appointmentSlot: form.appointmentSlot, assessment: assessmentPayload(questions, answers) }),
       })
-      const body = await response.json().catch(() => ({})) as { error?: string }
-      if (!response.ok) throw new Error(body.error || 'La demande n’a pas pu être envoyée.')
-      setSubmitted(true)
+      const body = await response.json().catch(() => ({})) as { error?: string; code?: string; accountToken?: string }
+      if (body.code === 'SLOT_UNAVAILABLE') { set('appointmentSlot', ''); setStep(3) }
+      if (!response.ok || !body.accountToken) throw new Error(body.error ? body.error.charAt(0).toUpperCase() + body.error.slice(1) + '.' : 'La demande n’a pas pu être envoyée.')
+      void navigate({ to: '/creer-compte', search: { token: body.accountToken }, replace: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'La demande n’a pas pu être envoyée.')
     } finally { setBusy(false) }
   }
 
-  const today = new Date().toISOString().slice(0, 10)
   const isLast = step === STEP_LABELS.length - 1
-
-  if (submitted) return (
-    <AuthLayout title="Demande envoyée" subtitle="Votre demande est enregistrée et va être affectée à un Account Manager ALLNEEDS.">
-      <div className="mk-form">
-        <Note tone="success" title="Étape suivante">
-          Un e-mail de confirmation vient de vous être envoyé. Un Account Manager ALLNEEDS sera affecté à votre dossier et vous recevrez ensuite un lien personnel pour créer votre mot de passe. Le compte ne sera accessible qu’après cette étape.
-        </Note>
-        <button type="button" className="mk-btn mk-btn-dark" onClick={() => void navigate({ to: '/connexion' })}>
-          Retour à la connexion <ArrowRight />
-        </button>
-      </div>
-    </AuthLayout>
-  )
 
   return <AuthLayout
     wide
     sector={selectedSector}
     title="Commençons par votre réalité."
-    subtitle="Quelques repères pour préparer votre échange et vous orienter vers le bon parcours. Votre demande sera transmise à ALLNEEDS ; après validation, vous recevrez un lien pour créer votre mot de passe."
+    subtitle="Quelques repères pour préparer votre échange et vous orienter vers le bon parcours. Vous créez votre compte juste après, avec la même adresse e-mail."
     footer={<>Déjà client ? <Link to="/connexion">Se connecter</Link></>}
   >
     <div ref={stepperRef} className="mk-stepper" aria-label="Progression">
@@ -202,24 +189,8 @@ function InscriptionPage() {
           </div>}
         </div>
 
-        {selectedSector ? <div>
-          <div className="mk-q-label"><strong>Quel type d’établissement dirigez-vous ?</strong><span>Cela nous aide à adapter la conversation à votre métier.</span></div>
-          <div className="mk-choices">
-            {selectedSector.establishmentTypes.map((type) => (
-              <button key={type.value} type="button" className="mk-choice" aria-pressed={form.workspaceProfile === type.value} onClick={() => set('workspaceProfile', type.value)}>
-                <strong>{type.title.fr}</strong>
-                <span>{type.description.fr}</span>
-              </button>
-            ))}
-          </div>
-        </div> : null}
-
         <Field label="Nom de l’établissement" required><Input value={form.org} onChange={(e) => set('org', e.target.value)} placeholder={selectedSector?.placeholders.name.fr ?? 'Nom de votre établissement'} autoComplete="organization" /></Field>
-        <div className="mk-row-3">
-          <Field label="Type de structure"><Input value={form.kind} onChange={(e) => set('kind', e.target.value)} placeholder={selectedSector?.placeholders.type.fr ?? 'Type de structure'} /></Field>
-          <Field label="Ville"><Input value={form.city} onChange={(e) => set('city', e.target.value)} placeholder={selectedSector?.placeholders.city.fr ?? 'Casablanca'} autoComplete="address-level2" /></Field>
-          <Field label="Effectif"><Input value={form.size} onChange={(e) => set('size', e.target.value)} placeholder={selectedSector?.placeholders.headcount.fr ?? '10 salariés'} /></Field>
-        </div>
+        <Field label="Ville"><Input value={form.city} onChange={(e) => set('city', e.target.value)} placeholder={selectedSector?.placeholders.city.fr ?? 'Casablanca'} autoComplete="address-level2" /></Field>
         <Note>{selectedSector?.privacy.fr ?? 'Nous ne demandons aucune donnée nominative pour ce premier échange.'}</Note>
       </> : null}
 
@@ -258,17 +229,7 @@ function InscriptionPage() {
 
       {step === 3 ? <>
         <Note>Choisissez le créneau souhaité. L’équipe ALLNEEDS pourra le confirmer après examen de votre demande.</Note>
-        <Field label="Date du rendez-vous" required><Input type="date" min={today} value={form.appointmentDate} onChange={(e) => set('appointmentDate', e.target.value)} /></Field>
-        <div>
-          <div className="mk-q-label"><strong>Heure</strong></div>
-          <div className="mk-chips" role="group" aria-label="Heure">
-            {APPOINTMENT_SLOTS.map((slot) => (
-              <button key={slot} type="button" className="mk-chip-btn" aria-pressed={form.appointmentSlot === slot} onClick={() => set('appointmentSlot', slot)}>
-                <Clock3 /> {slot}
-              </button>
-            ))}
-          </div>
-        </div>
+        <SlotPicker date={form.appointmentDate} slot={form.appointmentSlot} onChange={(appointmentDate, appointmentSlot) => setForm((v) => ({ ...v, appointmentDate, appointmentSlot }))} />
         <div>
           <div className="mk-q-label"><strong>Format du rendez-vous</strong></div>
           <div className="mk-chips" role="group" aria-label="Format du rendez-vous">
@@ -289,10 +250,9 @@ function InscriptionPage() {
               ['Situation', SITUATIONS.find((x) => x.value === form.situation)?.recap, 0],
               ['Établissement', form.org, 0],
               ['Secteur', selectedSector?.label.fr, 0],
-              ['Type d’établissement', selectedSector?.establishmentTypes.find((x) => x.value === form.workspaceProfile)?.title.fr, 0],
               [SECTOR_UI.assessment.recap.fr, assessmentPayload(questions, answers).map((item) => item.labels.join(', ')).join(' · '), 1],
               ['Contact', form.name, 2],
-              ['Rendez-vous', `${form.appointmentDate} · ${form.appointmentSlot} · ${FORMATS.find((x) => x.value === form.appointmentFormat)?.label}`, 3],
+              ['Rendez-vous', `${form.appointmentDate ? dayLong(form.appointmentDate) : ''} · ${form.appointmentSlot} · ${FORMATS.find((x) => x.value === form.appointmentFormat)?.label}`, 3],
               ['ALLNEEDS ACCÈS', 'À choisir après création du compte', null],
             ].map(([label, value, target]) => (
               <div key={label as string}>

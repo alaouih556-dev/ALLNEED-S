@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react'
 import { Alert, Badge, Button, Input } from '@/components/ui'
+import { useAuth } from '@/features/auth/AuthContext'
+import { clientFilePath } from '@/features/journey/core'
 import { apiRequest } from '@/lib/accompagnement'
 import { longDate } from '@/lib/format'
 
 type RawValidationRequest = {
   id?: string | number
+  /** Client du parcours : la décision se prend dans son dossier. */
+  fileId?: string | null
   requestId?: string | number
   type?: string
   requestType?: string
@@ -23,6 +28,7 @@ type RawValidationRequest = {
 }
 
 export function ValidationRequests() {
+  const role = useAuth().user?.role
   const [requests, setRequests] = useState<RawValidationRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -110,6 +116,7 @@ export function ValidationRequests() {
                 <div><dt>Prix</dt><dd>{Number.isFinite(numericPrice) && request.price !== undefined && request.price !== '' ? `${numericPrice.toLocaleString('fr-FR')} MAD` : 'Non renseigné'}</dd></div>
                 <div><dt>Demandé le</dt><dd className="inline-flex items-center gap-1"><Clock3 size={13} />{date ? longDate(date) : 'Date inconnue'}</dd></div>
               </dl>
+              {request.fileId && type === 'offer' ? <p className="am-item-text">Son commercial active l’offre depuis le dossier client.</p> : null}
               {refusing ? (
                 <Input value={reasons[key]} onChange={(event) => setReasons((current) => ({ ...current, [key]: event.target.value }))} placeholder="Pourquoi refusez-vous ? (facultatif, le client le verra)" aria-label={`Motif du refus pour ${orgName}`} autoFocus />
               ) : null}
@@ -121,7 +128,7 @@ export function ValidationRequests() {
                   </>
                 ) : (
                   <>
-                    <Button size="sm" onClick={() => void decide(request, 'approve')} disabled={busy === key}><CheckCircle2 size={14} />Valider et activer</Button>
+                    {request.fileId ? <Link to={clientFilePath(role, request.fileId) as never}><Button size="sm">{type === 'offer' ? 'Voir le dossier' : 'Enregistrer le paiement'}</Button></Link> : <Button size="sm" onClick={() => void decide(request, 'approve')} disabled={busy === key}><CheckCircle2 size={14} />Valider et activer</Button>}
                     <Button size="sm" variant="outline" onClick={() => setReasons((current) => ({ ...current, [key]: '' }))} disabled={busy === key}>Refuser</Button>
                   </>
                 )}

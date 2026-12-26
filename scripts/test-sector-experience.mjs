@@ -41,7 +41,7 @@ try {
     const values = q.kind === 'multi' ? q.options.slice(0, 2).map((o) => o.value) : [q.options[0].value]
     return { id: q.id, question: q.label.fr, kind: q.kind, values, labels: values.map((v) => q.options.find((o) => o.value === v).label.fr) }
   })
-  const registration = { orgName: 'École Test', name: 'Directrice', email: 'ecole@x.test', phone: '', sector: 'enseignement-prive', city: 'Rabat', workspaceProfile: 'ecole', appointmentDate: '2026-12-20', appointmentSlot: '09:00 – 10:30', assessment }
+  const registration = { orgName: 'École Test', name: 'Directrice', email: 'ecole@x.test', phone: '', sector: 'enseignement-prive', city: 'Rabat', workspaceProfile: 'ecole', appointmentDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10), appointmentSlot: '09:00 – 10:30', assessment }
   const created = await call(null, 'POST', '/api/registrations', registration)
   check('inscription acceptée avec réponses', created.status === 201)
   const stored = (await call('admin', 'GET', '/api/admin/registrations')).data.find((row) => row.id === created.data.id)
@@ -61,7 +61,7 @@ try {
     const refused = await call(null, 'POST', '/api/registrations', { ...registration, email: `bad${index}@x.test`, assessment: payload })
     check(`réponses invalides refusées (${index})`, refused.status === 400)
   }
-  check('inscription sans réponses toujours acceptée (anciens liens)', (await call(null, 'POST', '/api/registrations', { ...registration, email: 'sans@x.test', assessment: undefined })).status === 201)
+  check('inscription sans réponses toujours acceptée (anciens liens)', (await call(null, 'POST', '/api/registrations', { ...registration, email: 'sans@x.test', appointmentSlot: '14:00 – 15:30', assessment: undefined })).status === 201)
 
   /* Secteur mémorisé sur le compte */
   check('non connecté : refusé', (await call(null, 'POST', '/api/me/public-sector', { sector: 'sante' })).status === 401)

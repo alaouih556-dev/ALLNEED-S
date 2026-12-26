@@ -1,5 +1,5 @@
 ﻿import { useMemo, useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { Banknote, CheckCircle2, Clock3, Package, RefreshCcw, XCircle } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Select } from '@/components/ui'
@@ -148,7 +148,7 @@ function AdminOffers() {
                 </div>
                 {pending ? (
                   <div className="flex gap-2">
-                    <Button size="sm" disabled={busy === offer.id} onClick={() => void decide(offer, 'approve')}><CheckCircle2 size={14} />Accepter</Button>
+                    {offer.fileId ? <Link to={`/admin/dossiers/${offer.fileId}` as never}><Button size="sm">Ouvrir le dossier</Button></Link> : <Button size="sm" disabled={busy === offer.id} onClick={() => void decide(offer, 'approve')}><CheckCircle2 size={14} />Accepter</Button>}
                     <Button size="sm" variant="outline" disabled={busy === offer.id} onClick={() => void decide(offer, 'refuse')}>Refuser</Button>
                   </div>
                 ) : (

@@ -16,6 +16,8 @@ import {
   type NeedsSubscriptionPayload,
 } from '@/lib/besoins'
 import { longDate } from '@/lib/format'
+import { mad } from '@/features/journey/core'
+import { useJourney } from '@/features/journey/useJourney'
 
 export const Route = createFileRoute('/app/mon-abonnement-besoins')({
   component: BesoinsSubscriptionPage,
@@ -25,6 +27,9 @@ export const Route = createFileRoute('/app/mon-abonnement-besoins')({
 function BesoinsSubscriptionPage() {
   const auth = useAuth()
   const { data, loading, error, refresh } = useApiResource<NeedsSubscriptionPayload>('/api/needs/subscription')
+  const { journey, refresh: refreshJourney } = useJourney()
+  const request = journey?.subscriptionRequest ?? null
+  const waitingLabel = request?.status === 'pending_validation' ? 'En attente de validation' : 'En attente de paiement'
   const confirm = useDisclosure()
   const cancelModal = useDisclosure()
   const [selected, setSelected] = useState<NeedsCatalogItem | null>(null)
@@ -44,7 +49,7 @@ function BesoinsSubscriptionPage() {
       await action()
       setRequestSent(true)
       await refresh()
-      await auth.refresh()
+      await Promise.all([auth.refresh(), refreshJourney()])
       confirm.close()
       cancelModal.close()
       setSelected(null)
@@ -61,13 +66,13 @@ function BesoinsSubscriptionPage() {
     <>
       <PageHeader
         eyebrow="Espace client"
-        title="Abonnement Besoins"
+        title="Abonnement"
         description="Choisissez la formule qui couvre vos dépôts de besoins. Une seule formule est active à la fois pour votre entreprise."
       />
 
       {loading ? <p className="text-sm text-ink-500">Chargement de votre abonnement…</p> : null}
       {error ? <Alert tone="danger" title="Abonnement indisponible">{error}</Alert> : null}
-      {requestSent ? <Alert tone="success" className="mb-5" title="Demande envoyée">Votre demande est en attente de validation par ALLNEEDS. Aucun abonnement n’est encore actif.</Alert> : null}
+      {requestSent ? <Alert tone="success" className="mb-5" title="Demande envoyée">Votre Account Manager est prévenu. Réglez votre abonnement auprès de lui : il enregistre le paiement et ouvre votre espace Besoins.</Alert> : null}
 
       {prereqBlock ? (
         <Card className="p-6">
@@ -114,7 +119,7 @@ function BesoinsSubscriptionPage() {
       ) : null}
 
       {!loading && pending ? (
-        <Card className="mb-6 border-amber-200 bg-amber-50/40 p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-amber-700"/><p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">En attente de validation</p></div><h2 className="mt-3 font-display text-2xl font-bold text-ink-950">{pending.planName}</h2><p className="mt-1 text-sm text-ink-600">{formatNeedsPrice(pending.price)} / mois · demande envoyée le {longDate(pending.createdAt)}.</p></div><Badge tone="warning">EN ATTENTE DE VALIDATION</Badge></div></Card>
+        <Card className="mb-6 border-amber-200 bg-amber-50/40 p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-amber-700"/><p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">{waitingLabel}</p></div><h2 className="mt-3 font-display text-2xl font-bold text-ink-950">{pending.planName}</h2><p className="mt-1 text-sm text-ink-600">{formatNeedsPrice(pending.price)} / mois · demande envoyée le {longDate(pending.createdAt)}.</p>{request ? <p className="mt-1 text-sm text-ink-600">{`À régler : ${mad(request.payment.total)}. Reçu : ${mad(request.payment.paid)}. Reste : ${mad(request.payment.remaining)}.`}</p> : null}</div><Badge tone="warning">{waitingLabel}</Badge></div></Card>
       ) : null}
 
       {!loading && !prereqBlock && data?.catalog?.length ? (
@@ -159,7 +164,7 @@ function BesoinsSubscriptionPage() {
           <FileText className="mt-0.5 h-4 w-4 text-ink-400" />
           <p className="text-xs leading-relaxed text-ink-500">
              Aucun débit ni aucune activation ne sont déclenchés depuis cette page. La formule devient active uniquement
-             après validation par ALLNEEDS. Aucune offre d’accompagnement ni abonnement SaaS n’est modifié.
+             après réception de votre paiement et validation par votre Account Manager. Aucune offre d’accompagnement ni abonnement SaaS n’est modifié.
           </p>
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-[11px] text-ink-400"><Clock3 size={12} /> Un contenu marqué « Contenu à valider » sera précisé par votre Account Manager.</p>
@@ -169,7 +174,7 @@ function BesoinsSubscriptionPage() {
         open={confirm.open}
         onClose={confirm.close}
          title={current ? 'Demander un changement de formule' : 'Confirmer la demande'}
-         description="La formule ne sera appliquée qu’après validation par ALLNEEDS. L’historique est conservé."
+         description="La formule ne sera appliquée qu’après réception de votre paiement et validation par votre Account Manager. L’historique est conservé."
       >
         {selected ? (
           <div className="space-y-4">

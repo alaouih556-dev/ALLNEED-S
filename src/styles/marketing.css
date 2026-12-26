@@ -892,3 +892,32 @@
   .sx-network.is-empty p { top: calc(50% + 48px); font-size: .95rem; }
 }
 @media (prefers-reduced-motion: reduce) { .sx-chip, .sx-node { transition: none; } }
+
+/* Choix du créneau de rendez-vous (inscription) */
+.mk-chip-btn:disabled { background: #f1f4f8; border-color: #e3e9f1; color: #8a97a8; text-decoration: line-through; cursor: not-allowed; }
+.sp-picker { display: grid; grid-template-columns: minmax(0, 1fr) 190px; margin-top: 12px; border: 1.5px solid #d6dfea; border-radius: 18px; background: #fff; overflow: hidden; }
+.sp-cal { padding: 16px; }
+.sp-head { display: flex; align-items: center; margin-bottom: 8px; }
+.sp-head strong { flex: 1; padding-left: 8px; color: var(--mk-text); }
+.sp-head strong::first-letter { text-transform: uppercase; }
+.sp-nav { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: var(--mk-text); cursor: pointer; }
+.sp-nav:hover { background: var(--mk-cool); }
+.sp-nav:disabled { opacity: .3; cursor: default; }
+.sp-nav svg { width: 20px; height: 20px; }
+.sp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.sp-wd { padding: 6px 0; text-align: center; font-size: .82rem; font-weight: 600; color: #5a6b80; }
+.sp-wd::first-letter { text-transform: uppercase; }
+.sp-date { height: 42px; padding: 0; border: 0; border-radius: 12px; background: transparent; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mk-text); cursor: pointer; transition: background-color .15s ease; }
+.sp-date.is-out { font-weight: 400; color: #5a6b80; }
+.sp-date:hover { background: var(--mk-cool); }
+.sp-date:disabled { background: transparent; font-weight: 400; color: #b3bdca; cursor: default; }
+.sp-date[aria-pressed='true'] { background: var(--mk-navy); color: #fff; }
+.sp-times { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-left: 1.5px solid #e3e9f1; }
+.sp-time { justify-content: center; width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sp-empty { font-size: .9rem; color: #5a6b80; }
+@media (max-width: 560px) {
+  .sp-picker { grid-template-columns: minmax(0, 1fr); }
+  .sp-cal { padding: 12px 10px; }
+  .sp-times { display: grid; grid-template-columns: 1fr 1fr; padding: 12px; border-left: 0; border-top: 1.5px solid #e3e9f1; }
+  .sp-times .sp-empty { grid-column: 1 / -1; }
+}

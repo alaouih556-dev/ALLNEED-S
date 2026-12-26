@@ -44,6 +44,8 @@ export interface OfferCatalogItem {
 export type OfferStatus = 'draft' | 'en_attente_validation' | 'actif' | 'refuse' | 'suspendu' | 'expire' | 'disponible' | 'selectionnee' | 'acceptee' | 'annulee' | 'refusee'
 
 export interface OfferRecord {
+  /** Dossier du parcours client, quand l’entreprise en vient (vue équipe). */
+  fileId?: string | null
   id: string
   orgId: string
   organizationId?: string
