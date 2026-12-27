@@ -11,10 +11,11 @@ import { LIFECYCLE, MEETING_STATUS, clientFilePath, dayShort, reached, type Clie
 type Filter = 'todo' | 'progress' | 'done' | 'all'
 /** Ce qui attend une action de la personne connectée. */
 function needsAction(row: ClientRow, role?: string, userId?: string) {
-  if (role === 'sales') return row.statuses.diagnostic === 'completed' && row.statuses.offer === 'none'
-  if (role === 'crm') return row.meeting?.status === 'requested'
+  const subscription = ['pending_payment', 'pending_validation'].includes(row.statuses.subscription)
+  if (role === 'sales') return subscription || row.statuses.diagnostic === 'completed' && row.statuses.offer === 'none'
+  if (role === 'crm') return subscription || row.meeting?.status === 'requested'
   if (role === 'concierge' && row.team.manager && row.team.manager.id !== userId) return false // suivi par un collègue
-  return !row.team.commercial || !row.team.crm || row.meeting?.status === 'requested' || ['pending_payment', 'pending_validation'].includes(row.statuses.subscription)
+  return !row.team.commercial || !row.team.crm || row.meeting?.status === 'requested' || subscription
 }
 
 /** Dossiers clients du périmètre : le serveur ne renvoie que ceux auxquels la personne a droit. */

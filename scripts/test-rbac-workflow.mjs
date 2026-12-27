@@ -134,10 +134,6 @@ try {
   assert(Array.isArray(x.data.missions) && x.data.missions.length === 2, 'C: missions crÃ©Ã©es Ã  l\'approbation')
   const missionId = x.data.missions[0].id
   // Le concierge fait avancer la mission jusqu'Ã  l'attente de validation client.
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'en_cours' } })
-  assert(x.r.status === 200 && x.data.status === 'en_cours', 'C: mission en_cours')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'a_valider_client' } })
-  assert(x.r.status === 200 && x.data.status === 'a_valider_client', 'C: mission a_valider_client')
 
   // D. Concierge NON affectÃ© (conciergeB sur orgB) tente d'approuver l'offre de orgA => 403.
   x = await req(`/api/staff/requests/offer/${setupA.offerId}`, { method: 'PATCH', cookie: conciergeBCookie, body: { decision: 'approve' } })
@@ -191,47 +187,13 @@ try {
   x = await req('/api/needs/subscription', { cookie: ownerBCookie })
   assert(x.data.current === null && x.data.pending === null, 'L: aprÃ¨s refus, aucun abonnement actif ni pending')
 
-  // Preparation: le concierge transmet la mission au client.
-  x = await req(`/api/missions/${missionId}`, {
-    method: 'PATCH',
-    cookie: conciergeACookie,
-    body: { status: 'en_cours' }
-  })
-  assert(x.r.status === 200 && x.data.status === 'en_cours', 'M: mission en cours')
-
-  x = await req(`/api/missions/${missionId}`, {
-    method: 'PATCH',
-    cookie: conciergeACookie,
-    body: { status: 'a_valider_client' }
-  })
-  assert(x.r.status === 200 && x.data.status === 'a_valider_client', 'M: mission prete pour validation')
-  // M. Client valide mission => validee_client.
-  x = await req(`/api/missions/${missionId}/validation`, { method: 'PATCH', cookie: ownerACookie, body: { action: 'validate', feedback: 'Conforme' } })
-  console.log('DEBUG M HTTP STATUS:', x.r.status)
-  console.log('DEBUG M RESPONSE:', JSON.stringify(x.data, null, 2))
-  assert(x.r.status === 200 && x.data.status === 'validee_client', 'M: client valide => validee_client')
-
-  // N. Autre client/org ne peut pas valider la mission.
-  x = await req(`/api/missions/${missionId}/validation`, { method: 'PATCH', cookie: ownerBCookie, body: { action: 'validate', feedback: 'x' } })
-  assert(x.r.status === 403, 'N: autre client ne peut pas valider => 403')
-
-  // O. Correction client fonctionne (sur une nouvelle mission en a_valider_client).
-  // CrÃ©er une deuxiÃ¨me mission via l'offre active de orgA (dÃ©jÃ  2 missions, la premiÃ¨re est validee_client).
+  // M a P. Plus aucune ecriture directe d'avancement ou de validation : le circuit complet est dans test-delivery.mjs.
+  for (const cookie of [ownerACookie, ownerBCookie, conciergeACookie, adminCookie]) for (const [path, body] of [[`/api/missions/${missionId}`, { status: 'validee_client' }], [`/api/missions/${missionId}/validation`, { action: 'validate' }]]) {
+    x = await req(path, { method: 'PATCH', cookie, body })
+    assert(x.r.status === 410 && x.data.code === 'MISSION_WORKFLOW', 'M: ecriture directe fermee')
+  }
   x = await req('/api/missions', { cookie: ownerACookie })
-  const secondMission = x.data.missions.find((m) => m.id !== missionId)
-  assert(secondMission, 'O: deuxiÃ¨me mission trouvÃ©e')
-  x = await req(`/api/missions/${secondMission.id}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'a_valider_client' } })
-  assert(x.r.status === 200 && x.data.status === 'a_valider_client', 'O: concierge met en a_valider_client')
-  x = await req(`/api/missions/${secondMission.id}/validation`, { method: 'PATCH', cookie: ownerACookie, body: { action: 'correction', feedback: 'A revoir' } })
-  console.log('DEBUG O HTTP STATUS:', x.r.status)
-  console.log('DEBUG O RESPONSE:', JSON.stringify(x.data, null, 2))
-  assert(x.r.status === 200 && x.data.status === 'en_cours' && x.data.clientFeedback === 'A revoir' && x.data.correctionRequestedBy === 'ownerA', 'O: correction client => en_cours')
-
-  // P. AccÃ¨s direct : le personnel ne peut pas forcer validee_client sur une mission en a_valider_client.
-  x = await req(`/api/missions/${secondMission.id}`, { method: 'PATCH', cookie: adminCookie, body: { status: 'validee_client' } })
-  assert(x.r.status === 403, 'P: admin ne peut pas forcer validee_client => 403')
-  x = await req(`/api/missions/${secondMission.id}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'validee_client' } })
-  assert(x.r.status === 403, 'P: concierge ne peut pas forcer validee_client => 403')
+  assert(x.data.missions.every((m) => m.status === 'a_faire'), 'P: aucun statut force')
 
   console.log('OK rbac workflow: A offre demandee Â· B missions bloquees Â· C concierge approuve Â· D concierge etranger 403 Â· E admin approuve Â· F client pas approuver Â· G/H abonnement pending quotas inactifs Â· I abonnement active Â· J/K SaaS pending=>active Â· L refus Â· M client valide Â· N etranger 403 Â· O correction Â· P pas de faux validee_client')
 } finally {

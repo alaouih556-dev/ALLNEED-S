@@ -120,6 +120,23 @@ function buildCommercialNav(): NavItem[] {
   ]
 }
 
+/** Responsable de pôle et expert : même espace, l'expert ne voit que son propre travail. */
+function buildPoleNav(lead: boolean): NavItem[] {
+  const item = (label: string, path: string, icon: ReactNode, group = 'Mon travail'): NavItem => ({ group, label, to: `/pole${path}` as any, icon })
+  const icon = 'h-4 w-4'
+  return [
+    item('Tableau de bord', '', <LayoutDashboard className={icon} />),
+    item(lead ? 'Missions' : 'Mes missions', '/missions', <Briefcase className={icon} />),
+    lead ? item('Mon équipe', '/equipe', <UsersRound className={icon} />) : item('Mes tâches', '/taches', <ListTodo className={icon} />),
+    item(lead ? 'Planning' : 'Mon planning', '/planning', <CalendarDays className={icon} />),
+    item(lead ? 'Propositions' : 'Mes propositions', '/propositions', <Presentation className={icon} />, 'Production'),
+    item(lead ? 'Livrables' : 'Mes livrables', '/livrables', <FolderOpen className={icon} />, 'Production'),
+    ...(lead ? [item('Validations', '/validations', <BadgeCheck className={icon} />, 'Production'), item('Performance', '/performance', <LineChart className={icon} />, 'Production')] : []),
+    item('Notifications', '/notifications', <Bell className={icon} />, 'Mon compte'),
+    { group: 'Mon compte', label: 'Mon profil', to: '/mon-profil' as any, icon: <UserRound className={icon} /> },
+  ]
+}
+
 function buildConciergeNav(): NavItem[] {
   return [
     { group: 'Mon travail', label: 'Accueil', to: '/account-manager' as any, icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -131,7 +148,8 @@ function buildConciergeNav(): NavItem[] {
     { group: 'Mon équipe', label: 'Tâches de l’équipe', to: '/account-manager/taches' as any, icon: <ListTodo className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Diagnostics', to: '/account-manager/diagnostics' as any, icon: <Gauge className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Propositions', to: '/account-manager/suivi-commercial' as any, icon: <BarChart3 className="h-4 w-4" /> },
-    { group: 'Suivi des clients', label: 'Missions', to: '/account-manager/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
+    { group: 'Expertise', label: 'Pôles d’expertise', to: '/account-manager/poles' as any, icon: <UsersRound className="h-4 w-4" /> },
+    { group: 'Expertise', label: 'Gestion des missions', to: '/account-manager/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Besoins', to: '/account-manager/besoins' as any, icon: <Inbox className="h-4 w-4" /> },
     { group: 'Suivi des clients', label: 'Documents', to: '/account-manager/documents' as any, icon: <FileText className="h-4 w-4" /> },
     { group: 'Autres', label: 'Prestataires', to: '/account-manager/prestataires' as any, icon: <Network className="h-4 w-4" /> },
@@ -188,7 +206,8 @@ function buildAdminNav(): NavItem[] {
     { group: 'Commercial', label: 'Offres', to: '/admin/offres' as any, icon: <Receipt className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Abonnements Besoins', to: '/admin/abonnements' as any, icon: <RefreshCcw className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Besoins', to: '/admin/besoins', icon: <Inbox className="h-4 w-4" /> },
-    { group: 'Commercial', label: 'Missions', to: '/admin/missions', icon: <Briefcase className="h-4 w-4" /> },
+    { group: 'Expertise', label: 'Pôles d’expertise', to: '/admin/poles' as any, icon: <UsersRound className="h-4 w-4" /> },
+    { group: 'Expertise', label: 'Gestion des missions', to: '/admin/missions' as any, icon: <Briefcase className="h-4 w-4" /> },
     { group: 'Équipe', label: 'Account Managers', to: '/admin/account-managers' as any, icon: <UserRoundCog className="h-4 w-4" /> },
     { group: 'Équipe', label: 'Grille STARTER', to: '/admin/grille', icon: <ClipboardList className="h-4 w-4" /> },
     { group: PREVIEW_GROUP, label: 'Pipeline', to: '/admin/pipeline', icon: <BarChart3 className="h-4 w-4" /> },
@@ -255,6 +274,7 @@ const VARIANT_META = {
   concierge: { label: 'Account Manager', badge: 'Account Manager', palette: 'bordeaux' },
   crm: { label: 'CRM', badge: 'CRM', palette: 'bordeaux' },
   commercial: { label: 'Commercial', badge: 'Commercial', palette: 'bordeaux' },
+  pole: { label: 'Pôle d’expertise', badge: 'Pôle d’expertise', palette: 'bordeaux' },
   client: { label: 'Espace client', badge: 'Client', palette: 'bordeaux' },
 } as const
 
@@ -281,7 +301,7 @@ export function AppShell({
   variant,
 }: {
   children: ReactNode
-  variant: 'client' | 'admin' | 'concierge' | 'crm' | 'org' | 'commercial'
+  variant: 'client' | 'admin' | 'concierge' | 'crm' | 'org' | 'commercial' | 'pole'
 }) {
   const { state, user } = useDemo()
   const crm = useCrmOptional()
@@ -306,14 +326,14 @@ export function AppShell({
     name: auth.user.name,
     email: auth.user.email,
     avatarUrl: auth.user.avatarUrl ?? null,
-    roleLabel: auth.user.role === 'admin' ? 'PDG' : auth.user.role === 'staff' ? (org?.me?.position.levelLabel ?? 'Équipe interne') : auth.user.role === 'concierge' ? 'Account Manager' : auth.user.role === 'agent' || auth.user.role === 'crm' ? 'Agent CRM' : auth.user.role === 'sales' ? 'Commercial' : auth.user.role === 'manager' ? 'Responsable' : auth.user.role === 'collaborateur' ? 'Collaborateur' : user.roleLabel,
+    roleLabel: auth.user.role === 'admin' ? 'PDG' : auth.user.role === 'staff' ? (org?.me?.position.levelLabel ?? 'Équipe interne') : auth.user.role === 'concierge' ? 'Account Manager' : auth.user.role === 'agent' || auth.user.role === 'crm' ? 'Agent CRM' : auth.user.role === 'sales' ? 'Commercial' : auth.user.role === 'responsable_pole' ? 'Responsable de pôle' : auth.user.role === 'employe_pole' ? 'Expert' : auth.user.role === 'manager' ? 'Responsable' : auth.user.role === 'collaborateur' ? 'Collaborateur' : user.roleLabel,
   } : user
 
   const unread = auth.status === 'authenticated' ? 0 : state.threads.reduce((acc, t) => acc + t.unread, 0)
   const pendingDocs = auth.status === 'authenticated' ? 0 : state.documents.filter((d) => d.status !== 'valide').length
   const clientOrg = auth.status === 'authenticated' ? auth.user?.organization : state.orgs.find((org) => org.id === user.orgId)
   const modules = clientModules(auth.user?.organization ?? null)
-  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : variant === 'commercial' ? buildCommercialNav() : buildClientNav(modules, unread, pendingDocs, access), auth.user, { studio: variant !== 'crm' && variant !== 'commercial' })
+  const nav = withProjectTools(variant === 'org' ? buildOrgNav(org?.me ?? null, auth.user) : variant === 'crm' ? buildCrmNav(crm?.me?.permissions ?? [], Boolean(crm?.me?.isAdmin), crm?.me?.user.id, canAccessSalesPresentation(auth.user)) : variant === 'admin' ? buildAdminNav() : variant === 'concierge' ? buildConciergeNav() : variant === 'commercial' ? buildCommercialNav() : variant === 'pole' ? buildPoleNav(auth.user?.role === 'responsable_pole') : buildClientNav(modules, unread, pendingDocs, access), auth.user, { studio: variant !== 'crm' && variant !== 'commercial' })
   const current = [...nav].sort((a, b) => String(b.to).length - String(a.to).length).find((item) => {
     const to = String(item.to).replace(/\/$/, '')
     return pathname === to || pathname === `${to}/` || (to.split('/').length > 2 && pathname.startsWith(`${to}/`))
@@ -353,7 +373,7 @@ export function AppShell({
     void navigate({ to: '/' })
   }
 
-  const subtitle = variant === 'commercial' ? 'Rendez-vous sur le terrain' : variant === 'org' ? (org?.me?.position.levelLabel ?? 'Organisation') : variant === 'crm' ? (crm?.me?.crmName ?? 'CRM') : variant === 'admin' ? 'Pilotage ALLNEEDS' : variant === 'concierge' ? 'Entreprises attribuées' : clientOrg ? `${clientOrg.sector ?? 'Entreprise'} · accès sécurisé` : 'Votre espace ALLNEEDS'
+  const subtitle = variant === 'commercial' ? 'Rendez-vous sur le terrain' : variant === 'pole' ? 'Missions des clients ALLNEEDS' : variant === 'org' ? (org?.me?.position.levelLabel ?? 'Organisation') : variant === 'crm' ? (crm?.me?.crmName ?? 'CRM') : variant === 'admin' ? 'Pilotage ALLNEEDS' : variant === 'concierge' ? 'Entreprises attribuées' : clientOrg ? `${clientOrg.sector ?? 'Entreprise'} · accès sécurisé` : 'Votre espace ALLNEEDS'
   const orgName = variant === 'client' ? (clientOrg?.name ?? 'Espace client') : null
   const profilePath = variant === 'client' ? '/app/parametres' : '/mon-profil'
 

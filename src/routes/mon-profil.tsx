@@ -24,6 +24,7 @@ function ProfileRoute() {
   // Les clients ont déjà leur page, avec en plus leur établissement.
   if (CLIENT_ROLES.includes(role)) return <Navigate to={'/app/parametres' as never} replace />
   if (role === 'sales') return <AppShell variant="commercial"><MyProfile /></AppShell>
+  if (role === 'responsable_pole' || role === 'employe_pole') return <AppShell variant="pole"><MyProfile /></AppShell>
   if (role === 'prestataire') return <ExpertShell><MyProfile /></ExpertShell>
   if (role === 'admin') return <AppShell variant="admin"><MyProfile /></AppShell>
   if (role === 'concierge') return <AppShell variant="concierge"><MyProfile /></AppShell>

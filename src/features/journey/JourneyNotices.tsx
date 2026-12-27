@@ -7,7 +7,7 @@ import { clientFilePath, dayLong } from './core'
 
 export interface JourneyNotice {
   id: string; type: string; title: string; message: string; createdAt: string; readAt?: string | null
-  meta?: { requestId?: string; registrationId?: string; clientName?: string; important?: boolean; role?: string; appointmentDate?: string | null; appointmentStart?: string | null; appointmentEnd?: string | null; assignedBy?: string; link?: string } | null
+  meta?: { requestId?: string; registrationId?: string; clientName?: string; important?: boolean; role?: string; appointmentDate?: string | null; appointmentStart?: string | null; appointmentEnd?: string | null; assignedBy?: string; link?: string; missionId?: string; missionTitle?: string; dueDate?: string | null } | null
 }
 export const isJourneyNotice = (n: { type: string }) => n.type.startsWith('journey.')
 /** Page à ouvrir depuis une notification du parcours. */
@@ -16,12 +16,30 @@ export const noticePath = (n: JourneyNotice, role?: string) => n.meta?.link || (
 /** Nouveau client affecté : message au centre de l'écran, gardé jusqu'à ce qu'il soit lu, y compris à la prochaine connexion. */
 export function AssignmentPopup({ notices, role, onRead }: { notices: JourneyNotice[]; role?: string; onRead: (id: string) => void }) {
   const navigate = useNavigate()
-  const notice = notices.find((n) => n.type === 'journey.assigned' && n.meta?.important && !n.readAt)
+  const notice = notices.find((n) => (n.type === 'journey.assigned' || n.type.startsWith('mission.')) && n.meta?.important && !n.readAt)
   const read = useCallback(() => { if (notice) { onRead(notice.id); void apiRequest(`/api/notifications/${notice.id}/read`, { method: 'POST' }).catch(() => undefined) } }, [notice, onRead])
   const action = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (notice) action.current?.querySelector('button')?.focus() }, [notice])
-  if (!notice) return null
+  // La mission annoncée est déjà ouverte : inutile d'arrêter la personne.
+  const here = Boolean(notice?.meta?.missionId && notice.meta.link === window.location.pathname)
+  useEffect(() => { if (here) read(); else if (notice) action.current?.querySelector('button')?.focus() }, [notice, here, read])
+  if (!notice || here) return null
   const m = notice.meta!
+  if (m.missionId) {
+    return (
+      <Modal open onClose={read} title={notice.title} size="sm">
+        <div className="text-center">
+          <p className="font-display text-2xl font-bold text-ink-950" data-no-translate>{m.missionTitle}</p>
+          <p className="mt-1 text-sm text-ink-600" data-no-translate>{m.clientName}</p>
+          {m.assignedBy || m.dueDate ? <p className="mt-4 text-sm text-ink-700">{m.dueDate ? `Échéance : ${dayLong(m.dueDate)}` : 'Échéance à définir'}</p> : null}
+          {m.assignedBy ? <p className="mt-1 text-sm text-ink-600">Confiée par <span data-no-translate>{m.assignedBy}</span></p> : null}
+          <div ref={action} className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button onClick={() => { read(); if (m.link) void navigate({ to: m.link as never }) }}>Ouvrir la mission</Button>
+            <Button variant="ghost" onClick={read}>Plus tard</Button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
   return (
     <Modal open onClose={read} title="Nouveau client affecté" size="sm">
       <div className="text-center">

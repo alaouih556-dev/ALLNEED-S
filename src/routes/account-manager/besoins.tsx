@@ -5,6 +5,7 @@ import { SearchBox } from '@/components/admin-kit'
 import { ConciergeGuard, ConciergeHeading, OrgIdentity, ScopedEmpty } from '@/features/account-manager/ScopedSection'
 import { conciergeScope, useDemo } from '@/store/store'
 import { useAuth } from '@/features/auth/AuthContext'
+import { NeedDecision } from '@/features/delivery/links'
 import { useOperationalNeeds } from '@/features/operations/useOperationalNeeds'
 import { Alert, Badge, Select } from '@/components/ui'
 import { NEED_FLOW, NEED_STATUS, normalizeNeedStatus } from '@/lib/status'
@@ -105,6 +106,7 @@ function ConciergeNeeds() {
             <Select aria-label={`Mettre à jour l’étape de ${item.title}`} value={normalizeNeedStatus(item.status) ?? item.status} onChange={(event) => { const status = event.target.value as NeedStatus; const label = `Étape mise à jour par l’Account Manager : ${(NEED_STATUS[status] ?? NEED_STATUS.nouveau).label}`; if (auth.status === 'authenticated') void operations.setStatus(item.id, status, label).catch((cause) => dispatch({ type: 'TOAST_ADD', toast: { title: 'Étape non enregistrée', description: cause instanceof Error ? cause.message : 'Réessayez.', tone: 'warning' } })); else dispatch({ type: 'NEED_SET_STATUS', id: item.id, status, label }) }}>{[...NEED_FLOW, 'annule' as const].map((value) => <option key={value} value={value}>{(NEED_STATUS[value] ?? NEED_STATUS.nouveau).label}</option>)}</Select>
           </label>
           <span className="am-item-meta">{company?.contactName ? <span>{company.contactName}</span> : null}<span>{item.candidateIds.length} proposition{item.candidateIds.length > 1 ? 's' : ''}</span><span>{item.quoteIds.length} devis</span></span>
+          {operations.live ? <NeedDecision need={item} onDone={operations.refresh} /> : null}
           <Link to="/account-manager/entreprises/$id" params={{ id: item.orgId }} className="am-item-link">{next.action}<ArrowRight size={15}/></Link>
         </div>
       </li>

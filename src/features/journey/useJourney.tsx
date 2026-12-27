@@ -51,7 +51,7 @@ const GUARDED: Array<[string, keyof JourneyAccess, string]> = [
   ['/app/missions', 'missions', 'Vos missions s’ouvrent dès que votre offre est activée.'],
   ['/app/abonnement', 'subscription', 'Le choix de l’abonnement s’ouvre dès que votre offre est activée.'],
   ['/app/mon-abonnement-besoins', 'subscription', 'Le choix de l’abonnement s’ouvre dès que votre offre est activée.'],
-  ['/app/besoins', 'needs', 'L’espace Besoins s’ouvre quand votre Account Manager a validé le paiement de votre abonnement.'],
+  ['/app/besoins', 'needs', 'L’espace Besoins s’ouvre quand votre équipe ALLNEEDS a validé le paiement de votre abonnement.'],
 ]
 export function lockedReason(path: string, access: JourneyAccess) {
   const rule = GUARDED.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))

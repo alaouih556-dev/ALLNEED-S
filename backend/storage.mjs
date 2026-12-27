@@ -78,14 +78,23 @@ export function createStorage({ supabaseUrl, serviceKey, localRoot }) {
   }
 
   /** Sert un fichier déjà autorisé par l'appelant : lien signé de 5 minutes, ou lecture locale. */
-  async function serve(res, cors, file, { download = false } = {}) {
+  async function serve(res, cors, file, { download = false, range } = {}) {
     if (remote) {
       const location = await signedUrl(file.storagePath, { download: download ? file.name : undefined })
       res.writeHead(302, { ...cors, location, 'cache-control': 'private, no-store' })
       return res.end()
     }
     const content = readLocal(file.storagePath)
-    res.writeHead(200, { ...cors, 'content-type': file.mime, 'content-length': content.length, 'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${encodeURIComponent(file.name)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' })
+    const headers = { ...cors, 'content-type': file.mime, 'accept-ranges': 'bytes', 'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${encodeURIComponent(file.name)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' }
+    // Lecture d'une vidéo par morceaux : nécessaire pour avancer dans le lecteur.
+    const part = /^bytes=(\d*)-(\d*)$/.exec(range || '')
+    if (part && (part[1] || part[2])) {
+      const start = part[1] ? Number(part[1]) : Math.max(0, content.length - Number(part[2])), end = part[1] && part[2] ? Math.min(Number(part[2]), content.length - 1) : content.length - 1
+      if (start > end) { res.writeHead(416, { ...headers, 'content-range': `bytes */${content.length}` }); return res.end() }
+      res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${content.length}`, 'content-length': end - start + 1 })
+      return res.end(content.subarray(start, end + 1))
+    }
+    res.writeHead(200, { ...headers, 'content-length': content.length })
     return res.end(content)
   }
 

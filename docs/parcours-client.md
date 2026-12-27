@@ -22,7 +22,9 @@ enregistrements réels ; le menu, les gardes de pages et les API utilisent ce m�
 4. Admin ou Account Manager affecte un Commercial et un Agent CRM (le premier Account Manager qui agit prend le dossier).
 5. Commercial : diagnostic approfondi → rapport généré → modifié → validé. Ouvre « Rapport » et « Offres ».
 6. Commercial : activation de l'offre et paiements. Ouvre « Missions » et « Abonnement ».
-7. Client : choix de l'abonnement. Account Manager : paiement, confirmation, activation. Ouvre « Besoins ».
+7. Client : choix de l'abonnement. Admin, Account Manager du dossier, Commercial affecté ou Agent CRM affecté : paiement, confirmation, activation. Ouvre « Besoins ».
+
+Suite du parcours (missions, devis, livrables) : [poles-missions.md](poles-missions.md).
 
 `org.journey` marque les entreprises créées par ce parcours : pour elles, la publication du rapport et
 l'activation d'une offre ou d'un abonnement passent obligatoirement par ces étapes. Les clients plus anciens gardent leurs accès.

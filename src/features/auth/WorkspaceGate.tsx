@@ -9,7 +9,7 @@ import { blockedModuleForPath, clientModules, isDiagnosticGuardedPath, isSaasRou
 import { JourneyProvider, lockedReason, useJourney } from '@/features/journey/useJourney'
 import { DiagnosticPending } from '@/features/parcours/DiagnosticPending'
 
-type Workspace='client'|'admin'|'concierge'|'expert'
+type Workspace='client'|'admin'|'concierge'|'expert'|'pole'
 
 export function WorkspaceGate({workspace,children}:{workspace:Workspace;children:ReactNode}){
   const auth=useAuth()
@@ -20,6 +20,8 @@ export function WorkspaceGate({workspace,children}:{workspace:Workspace;children
       ? realRole==='concierge'
       : workspace==='expert'
         ? realRole==='prestataire'
+        : workspace==='pole'
+          ? realRole==='responsable_pole'||realRole==='employe_pole'
         : ['dirigeant','manager','collaborateur'].includes(realRole||'')
 
   if(auth.status==='loading') return <GateMessage title="Vérification de votre session" detail="Nous vérifions votre accès avant d’ouvrir cet espace."/>

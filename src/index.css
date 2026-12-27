@@ -3154,3 +3154,7 @@ ol.am-where-steps{margin:0;padding:0;list-style:none}
 }
 /* Mode sombre : une pastille d'en-tête de panneau reste sur fond blanc, donc en couleur foncée. */
 .an-shell[data-mode="dark"] .an-main .an-panel-header.an-panel-header .ring-inset.ring-inset.ring-inset.ring-inset{color:var(--tone)!important}
+/* Fenêtres : on y lit des devis et des propositions, le fond ne doit pas transparaître. */
+.an-shell.an-shell[data-mode="light"] .an-main.an-main.an-main [role="dialog"].bg-white.bg-white.bg-white.bg-white.bg-white{background-color:color-mix(in srgb,var(--an-accent) 3%,rgba(255,255,255,.98))!important}
+/* Une fenêtre ouverte passe devant la barre du haut et le menu, dans les deux thèmes. */
+.an-shell .an-main:has(> .an-modal){position:relative;z-index:60}

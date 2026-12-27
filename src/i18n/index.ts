@@ -100,6 +100,8 @@ const DATES: [RegExp, string][] = [
   ...([['lun', 'Mon'], ['mar', 'Tue'], ['mer', 'Wed'], ['jeu', 'Thu'], ['ven', 'Fri'], ['sam', 'Sat'], ['dim', 'Sun']] as const).map(([fr, en]): [RegExp, string] => [new RegExp(`(?<![\\p{L}])${fr}\\.(?=\\s?\\d)`, 'giu'), en]),
 ]
 
+const enDates = (s: string) => DATES.reduce((out, [re, en]) => out.replace(re, en), s)
+
 /** Cherche une phrase connue, en tolérant une différence de majuscule initiale. */
 function lookup(source: string): string | null {
   const phrases = dict!.phrases
@@ -128,11 +130,26 @@ function translatePattern(source: string): string | null {
   if (m) return `${m[1]} of ${m[2]}`
   m = source.match(/^sur (\d+)(?:\s+(.+))?$/u)
   if (m) return `out of ${m[1]}${m[2] ? ` ${part(m[2]) ?? m[2]}` : ''}`
+  // « Affiche A3 · Image · v2 » : chaque morceau se traduit seul, le contenu saisi reste tel quel.
+  if (source.includes(' · ')) {
+    const parts = source.split(' · '), done = parts.map((p) => translate(p.trim()))
+    if (done.some(Boolean)) return parts.map((p, i) => done[i] ?? p).join(' · ')
+  }
+  // « À planifier → En cours d’exécution » (historique).
+  if (source.includes(' → ')) {
+    const parts = source.split(' → '), done = parts.map((p) => part(p.trim()))
+    if (done.some(Boolean)) return parts.map((p, i) => done[i] ?? p).join(' → ')
+  }
+  // « 3 ouvertes, 2 terminées ».
+  if (/^\d[^,]*(, \d[^,]*)+$/u.test(source)) {
+    const parts = source.split(', '), done = parts.map((p) => translate(p))
+    if (done.some(Boolean)) return parts.map((p, i) => done[i] ?? p).join(', ')
+  }
   m = source.match(/^(.+?)\s?:\s+(.+)$/u)
   if (m) {
     const label = part(m[1])
     const value = part(m[2])
-    if (label || value) return `${label ?? m[1]}: ${value ?? m[2]}`
+    if (label || value) return `${label ?? m[1]}: ${value ?? enDates(m[2])}`
   }
   return null
 }
@@ -147,7 +164,7 @@ export function translate(source: string): string | null {
   if (out === null && /\p{L}/u.test(source)) {
     let s = source
     for (const [fr, en] of dict.fragments) if (s.includes(fr)) s = s.split(fr).join(en)
-    for (const [re, en] of DATES) s = s.replace(re, en)
+    s = enDates(s)
     if (s !== source) out = s
     else if (import.meta.env.DEV && /[a-zà-ÿ]{3}/i.test(source)) missing.add(source)
   }

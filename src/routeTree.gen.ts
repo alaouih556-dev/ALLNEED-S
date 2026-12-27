@@ -24,6 +24,7 @@ import { Route as InscriptionRouteImport } from './routes/inscription'
 import { Route as MonProfilRouteImport } from './routes/mon-profil'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OrganisationRouteImport } from './routes/organisation'
+import { Route as PoleRouteImport } from './routes/pole'
 import { Route as SalesPresentationRouteImport } from './routes/sales-presentation'
 import { Route as SitesWebRouteImport } from './routes/sites-web'
 import { Route as StudioIaRouteImport } from './routes/studio-ia'
@@ -44,7 +45,6 @@ import { Route as AccountManagerDiagnosticsRouteImport } from './routes/account-
 import { Route as AccountManagerDocumentsRouteImport } from './routes/account-manager/documents'
 import { Route as AccountManagerEquipeRouteImport } from './routes/account-manager/equipe'
 import { Route as AccountManagerMessagesRouteImport } from './routes/account-manager/messages'
-import { Route as AccountManagerMissionsRouteImport } from './routes/account-manager/missions'
 import { Route as AccountManagerPrestatairesRouteImport } from './routes/account-manager/prestataires'
 import { Route as AccountManagerRendezVousRouteImport } from './routes/account-manager/rendez-vous'
 import { Route as AccountManagerSuiviCommercialRouteImport } from './routes/account-manager/suivi-commercial'
@@ -112,6 +112,15 @@ import { Route as OrganisationComptesRouteImport } from './routes/organisation/c
 import { Route as OrganisationMembresRouteImport } from './routes/organisation/membres'
 import { Route as OrganisationPermissionsRouteImport } from './routes/organisation/permissions'
 import { Route as OrganisationTachesRouteImport } from './routes/organisation/taches'
+import { Route as PoleIndexRouteImport } from './routes/pole/index'
+import { Route as PoleEquipeRouteImport } from './routes/pole/equipe'
+import { Route as PoleLivrablesRouteImport } from './routes/pole/livrables'
+import { Route as PoleNotificationsRouteImport } from './routes/pole/notifications'
+import { Route as PolePerformanceRouteImport } from './routes/pole/performance'
+import { Route as PolePlanningRouteImport } from './routes/pole/planning'
+import { Route as PolePropositionsRouteImport } from './routes/pole/propositions'
+import { Route as PoleTachesRouteImport } from './routes/pole/taches'
+import { Route as PoleValidationsRouteImport } from './routes/pole/validations'
 import { Route as SitesWebIndexRouteImport } from './routes/sites-web/index'
 import { Route as SitesWebIdRouteImport } from './routes/sites-web/$id'
 import { Route as SitesWebMesSitesRouteImport } from './routes/sites-web/mes-sites'
@@ -125,6 +134,10 @@ import { Route as AccountManagerDossiersIdRouteImport } from './routes/account-m
 import { Route as AccountManagerEntreprisesIndexRouteImport } from './routes/account-manager/entreprises/index'
 import { Route as AccountManagerEntreprisesIdRouteImport } from './routes/account-manager/entreprises/$id'
 import { Route as AccountManagerEntreprisesNouvelleRouteImport } from './routes/account-manager/entreprises/nouvelle'
+import { Route as AccountManagerMissionsIndexRouteImport } from './routes/account-manager/missions/index'
+import { Route as AccountManagerMissionsIdRouteImport } from './routes/account-manager/missions/$id'
+import { Route as AccountManagerPolesIndexRouteImport } from './routes/account-manager/poles/index'
+import { Route as AccountManagerPolesIdRouteImport } from './routes/account-manager/poles/$id'
 import { Route as AdminBesoinsIndexRouteImport } from './routes/admin/besoins/index'
 import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/index'
 import { Route as AdminClientsIdRouteImport } from './routes/admin/clients/$id'
@@ -134,6 +147,9 @@ import { Route as AdminDiagnosticsReelRouteImport } from './routes/admin/diagnos
 import { Route as AdminDossiersIndexRouteImport } from './routes/admin/dossiers/index'
 import { Route as AdminDossiersIdRouteImport } from './routes/admin/dossiers/$id'
 import { Route as AdminMissionsIndexRouteImport } from './routes/admin/missions/index'
+import { Route as AdminMissionsIdRouteImport } from './routes/admin/missions/$id'
+import { Route as AdminPolesIndexRouteImport } from './routes/admin/poles/index'
+import { Route as AdminPolesIdRouteImport } from './routes/admin/poles/$id'
 import { Route as AdminPrestatairesIndexRouteImport } from './routes/admin/prestataires/index'
 import { Route as AdminSitesWebIndexRouteImport } from './routes/admin/sites-web/index'
 import { Route as AdminSitesWebIdRouteImport } from './routes/admin/sites-web/$id'
@@ -162,6 +178,8 @@ import { Route as OrganisationEquipesTeamIdRouteImport } from './routes/organisa
 import { Route as OrganisationServicesDepartmentIdRouteImport } from './routes/organisation/services/$departmentId'
 import { Route as OrganisationStrategiesIndexRouteImport } from './routes/organisation/strategies/index'
 import { Route as OrganisationStrategiesIdRouteImport } from './routes/organisation/strategies/$id'
+import { Route as PoleMissionsIndexRouteImport } from './routes/pole/missions/index'
+import { Route as PoleMissionsIdRouteImport } from './routes/pole/missions/$id'
 
 const PublicRoute = PublicRouteImport.update({
   id: '/_public',
@@ -235,6 +253,11 @@ const OnboardingRoute = OnboardingRouteImport.update({
 const OrganisationRoute = OrganisationRouteImport.update({
   id: '/organisation',
   path: '/organisation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PoleRoute = PoleRouteImport.update({
+  id: '/pole',
+  path: '/pole',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SalesPresentationRoute = SalesPresentationRouteImport.update({
@@ -337,11 +360,6 @@ const AccountManagerEquipeRoute = AccountManagerEquipeRouteImport.update({
 const AccountManagerMessagesRoute = AccountManagerMessagesRouteImport.update({
   id: '/messages',
   path: '/messages',
-  getParentRoute: () => AccountManagerRoute,
-} as any)
-const AccountManagerMissionsRoute = AccountManagerMissionsRouteImport.update({
-  id: '/missions',
-  path: '/missions',
   getParentRoute: () => AccountManagerRoute,
 } as any)
 const AccountManagerPrestatairesRoute =
@@ -684,6 +702,51 @@ const OrganisationTachesRoute = OrganisationTachesRouteImport.update({
   path: '/taches',
   getParentRoute: () => OrganisationRoute,
 } as any)
+const PoleIndexRoute = PoleIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleEquipeRoute = PoleEquipeRouteImport.update({
+  id: '/equipe',
+  path: '/equipe',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleLivrablesRoute = PoleLivrablesRouteImport.update({
+  id: '/livrables',
+  path: '/livrables',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleNotificationsRoute = PoleNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PolePerformanceRoute = PolePerformanceRouteImport.update({
+  id: '/performance',
+  path: '/performance',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PolePlanningRoute = PolePlanningRouteImport.update({
+  id: '/planning',
+  path: '/planning',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PolePropositionsRoute = PolePropositionsRouteImport.update({
+  id: '/propositions',
+  path: '/propositions',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleTachesRoute = PoleTachesRouteImport.update({
+  id: '/taches',
+  path: '/taches',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleValidationsRoute = PoleValidationsRouteImport.update({
+  id: '/validations',
+  path: '/validations',
+  getParentRoute: () => PoleRoute,
+} as any)
 const SitesWebIndexRoute = SitesWebIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -756,6 +819,29 @@ const AccountManagerEntreprisesNouvelleRoute =
     path: '/entreprises/nouvelle',
     getParentRoute: () => AccountManagerRoute,
   } as any)
+const AccountManagerMissionsIndexRoute =
+  AccountManagerMissionsIndexRouteImport.update({
+    id: '/missions/',
+    path: '/missions/',
+    getParentRoute: () => AccountManagerRoute,
+  } as any)
+const AccountManagerMissionsIdRoute =
+  AccountManagerMissionsIdRouteImport.update({
+    id: '/missions/$id',
+    path: '/missions/$id',
+    getParentRoute: () => AccountManagerRoute,
+  } as any)
+const AccountManagerPolesIndexRoute =
+  AccountManagerPolesIndexRouteImport.update({
+    id: '/poles/',
+    path: '/poles/',
+    getParentRoute: () => AccountManagerRoute,
+  } as any)
+const AccountManagerPolesIdRoute = AccountManagerPolesIdRouteImport.update({
+  id: '/poles/$id',
+  path: '/poles/$id',
+  getParentRoute: () => AccountManagerRoute,
+} as any)
 const AdminBesoinsIndexRoute = AdminBesoinsIndexRouteImport.update({
   id: '/besoins/',
   path: '/besoins/',
@@ -799,6 +885,21 @@ const AdminDossiersIdRoute = AdminDossiersIdRouteImport.update({
 const AdminMissionsIndexRoute = AdminMissionsIndexRouteImport.update({
   id: '/missions/',
   path: '/missions/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMissionsIdRoute = AdminMissionsIdRouteImport.update({
+  id: '/missions/$id',
+  path: '/missions/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPolesIndexRoute = AdminPolesIndexRouteImport.update({
+  id: '/poles/',
+  path: '/poles/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPolesIdRoute = AdminPolesIdRouteImport.update({
+  id: '/poles/$id',
+  path: '/poles/$id',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminPrestatairesIndexRoute = AdminPrestatairesIndexRouteImport.update({
@@ -947,6 +1048,16 @@ const OrganisationStrategiesIdRoute =
     path: '/strategies/$id',
     getParentRoute: () => OrganisationRoute,
   } as any)
+const PoleMissionsIndexRoute = PoleMissionsIndexRouteImport.update({
+  id: '/missions/',
+  path: '/missions/',
+  getParentRoute: () => PoleRoute,
+} as any)
+const PoleMissionsIdRoute = PoleMissionsIdRouteImport.update({
+  id: '/missions/$id',
+  path: '/missions/$id',
+  getParentRoute: () => PoleRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
@@ -964,6 +1075,7 @@ export interface FileRoutesByFullPath {
   '/mon-profil': typeof MonProfilRoute
   '/onboarding': typeof OnboardingRoute
   '/organisation': typeof OrganisationRouteWithChildren
+  '/pole': typeof PoleRouteWithChildren
   '/sales-presentation': typeof SalesPresentationRoute
   '/sites-web': typeof SitesWebRouteWithChildren
   '/studio-ia': typeof StudioIaRoute
@@ -982,7 +1094,6 @@ export interface FileRoutesByFullPath {
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
   '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
-  '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
@@ -1043,6 +1154,14 @@ export interface FileRoutesByFullPath {
   '/organisation/membres': typeof OrganisationMembresRoute
   '/organisation/permissions': typeof OrganisationPermissionsRoute
   '/organisation/taches': typeof OrganisationTachesRoute
+  '/pole/equipe': typeof PoleEquipeRoute
+  '/pole/livrables': typeof PoleLivrablesRoute
+  '/pole/notifications': typeof PoleNotificationsRoute
+  '/pole/performance': typeof PolePerformanceRoute
+  '/pole/planning': typeof PolePlanningRoute
+  '/pole/propositions': typeof PolePropositionsRoute
+  '/pole/taches': typeof PoleTachesRoute
+  '/pole/validations': typeof PoleValidationsRoute
   '/sites-web/$id': typeof SitesWebIdRoute
   '/sites-web/mes-sites': typeof SitesWebMesSitesRoute
   '/sites-web/nouveau': typeof SitesWebNouveauRoute
@@ -1054,16 +1173,21 @@ export interface FileRoutesByFullPath {
   '/developpeur/': typeof DeveloppeurIndexRoute
   '/expert/': typeof ExpertIndexRoute
   '/organisation/': typeof OrganisationIndexRoute
+  '/pole/': typeof PoleIndexRoute
   '/sites-web/': typeof SitesWebIndexRoute
   '/secteurs/$sector': typeof PublicSecteursSectorRoute
   '/account-manager/diagnostics/$id': typeof AccountManagerDiagnosticsIdRoute
   '/account-manager/dossiers/$id': typeof AccountManagerDossiersIdRoute
   '/account-manager/entreprises/$id': typeof AccountManagerEntreprisesIdRoute
   '/account-manager/entreprises/nouvelle': typeof AccountManagerEntreprisesNouvelleRoute
+  '/account-manager/missions/$id': typeof AccountManagerMissionsIdRoute
+  '/account-manager/poles/$id': typeof AccountManagerPolesIdRoute
   '/admin/clients/$id': typeof AdminClientsIdRoute
   '/admin/diagnostics/$id': typeof AdminDiagnosticsIdRoute
   '/admin/diagnostics/reel': typeof AdminDiagnosticsReelRoute
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
+  '/admin/missions/$id': typeof AdminMissionsIdRoute
+  '/admin/poles/$id': typeof AdminPolesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1079,15 +1203,19 @@ export interface FileRoutesByFullPath {
   '/organisation/equipes/$teamId': typeof OrganisationEquipesTeamIdRoute
   '/organisation/services/$departmentId': typeof OrganisationServicesDepartmentIdRoute
   '/organisation/strategies/$id': typeof OrganisationStrategiesIdRoute
+  '/pole/missions/$id': typeof PoleMissionsIdRoute
   '/secteurs/': typeof PublicSecteursIndexRoute
   '/account-manager/diagnostics/': typeof AccountManagerDiagnosticsIndexRoute
   '/account-manager/dossiers/': typeof AccountManagerDossiersIndexRoute
   '/account-manager/entreprises/': typeof AccountManagerEntreprisesIndexRoute
+  '/account-manager/missions/': typeof AccountManagerMissionsIndexRoute
+  '/account-manager/poles/': typeof AccountManagerPolesIndexRoute
   '/admin/besoins/': typeof AdminBesoinsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/admin/diagnostics/': typeof AdminDiagnosticsIndexRoute
   '/admin/dossiers/': typeof AdminDossiersIndexRoute
   '/admin/missions/': typeof AdminMissionsIndexRoute
+  '/admin/poles/': typeof AdminPolesIndexRoute
   '/admin/prestataires/': typeof AdminPrestatairesIndexRoute
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
@@ -1101,6 +1229,7 @@ export interface FileRoutesByFullPath {
   '/crm/dossiers/': typeof CrmDossiersIndexRoute
   '/developpeur/sites-web/': typeof DeveloppeurSitesWebIndexRoute
   '/organisation/strategies/': typeof OrganisationStrategiesIndexRoute
+  '/pole/missions/': typeof PoleMissionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/connexion': typeof ConnexionRoute
@@ -1125,7 +1254,6 @@ export interface FileRoutesByTo {
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
   '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
-  '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
@@ -1186,6 +1314,14 @@ export interface FileRoutesByTo {
   '/organisation/membres': typeof OrganisationMembresRoute
   '/organisation/permissions': typeof OrganisationPermissionsRoute
   '/organisation/taches': typeof OrganisationTachesRoute
+  '/pole/equipe': typeof PoleEquipeRoute
+  '/pole/livrables': typeof PoleLivrablesRoute
+  '/pole/notifications': typeof PoleNotificationsRoute
+  '/pole/performance': typeof PolePerformanceRoute
+  '/pole/planning': typeof PolePlanningRoute
+  '/pole/propositions': typeof PolePropositionsRoute
+  '/pole/taches': typeof PoleTachesRoute
+  '/pole/validations': typeof PoleValidationsRoute
   '/sites-web/$id': typeof SitesWebIdRoute
   '/sites-web/mes-sites': typeof SitesWebMesSitesRoute
   '/sites-web/nouveau': typeof SitesWebNouveauRoute
@@ -1198,16 +1334,21 @@ export interface FileRoutesByTo {
   '/developpeur': typeof DeveloppeurIndexRoute
   '/expert': typeof ExpertIndexRoute
   '/organisation': typeof OrganisationIndexRoute
+  '/pole': typeof PoleIndexRoute
   '/sites-web': typeof SitesWebIndexRoute
   '/secteurs/$sector': typeof PublicSecteursSectorRoute
   '/account-manager/diagnostics/$id': typeof AccountManagerDiagnosticsIdRoute
   '/account-manager/dossiers/$id': typeof AccountManagerDossiersIdRoute
   '/account-manager/entreprises/$id': typeof AccountManagerEntreprisesIdRoute
   '/account-manager/entreprises/nouvelle': typeof AccountManagerEntreprisesNouvelleRoute
+  '/account-manager/missions/$id': typeof AccountManagerMissionsIdRoute
+  '/account-manager/poles/$id': typeof AccountManagerPolesIdRoute
   '/admin/clients/$id': typeof AdminClientsIdRoute
   '/admin/diagnostics/$id': typeof AdminDiagnosticsIdRoute
   '/admin/diagnostics/reel': typeof AdminDiagnosticsReelRoute
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
+  '/admin/missions/$id': typeof AdminMissionsIdRoute
+  '/admin/poles/$id': typeof AdminPolesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1223,15 +1364,19 @@ export interface FileRoutesByTo {
   '/organisation/equipes/$teamId': typeof OrganisationEquipesTeamIdRoute
   '/organisation/services/$departmentId': typeof OrganisationServicesDepartmentIdRoute
   '/organisation/strategies/$id': typeof OrganisationStrategiesIdRoute
+  '/pole/missions/$id': typeof PoleMissionsIdRoute
   '/secteurs': typeof PublicSecteursIndexRoute
   '/account-manager/diagnostics': typeof AccountManagerDiagnosticsIndexRoute
   '/account-manager/dossiers': typeof AccountManagerDossiersIndexRoute
   '/account-manager/entreprises': typeof AccountManagerEntreprisesIndexRoute
+  '/account-manager/missions': typeof AccountManagerMissionsIndexRoute
+  '/account-manager/poles': typeof AccountManagerPolesIndexRoute
   '/admin/besoins': typeof AdminBesoinsIndexRoute
   '/admin/clients': typeof AdminClientsIndexRoute
   '/admin/diagnostics': typeof AdminDiagnosticsIndexRoute
   '/admin/dossiers': typeof AdminDossiersIndexRoute
   '/admin/missions': typeof AdminMissionsIndexRoute
+  '/admin/poles': typeof AdminPolesIndexRoute
   '/admin/prestataires': typeof AdminPrestatairesIndexRoute
   '/admin/sites-web': typeof AdminSitesWebIndexRoute
   '/app/besoins': typeof AppBesoinsIndexRoute
@@ -1245,6 +1390,7 @@ export interface FileRoutesByTo {
   '/crm/dossiers': typeof CrmDossiersIndexRoute
   '/developpeur/sites-web': typeof DeveloppeurSitesWebIndexRoute
   '/organisation/strategies': typeof OrganisationStrategiesIndexRoute
+  '/pole/missions': typeof PoleMissionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1263,6 +1409,7 @@ export interface FileRoutesById {
   '/mon-profil': typeof MonProfilRoute
   '/onboarding': typeof OnboardingRoute
   '/organisation': typeof OrganisationRouteWithChildren
+  '/pole': typeof PoleRouteWithChildren
   '/sales-presentation': typeof SalesPresentationRoute
   '/sites-web': typeof SitesWebRouteWithChildren
   '/studio-ia': typeof StudioIaRoute
@@ -1281,7 +1428,6 @@ export interface FileRoutesById {
   '/account-manager/documents': typeof AccountManagerDocumentsRoute
   '/account-manager/equipe': typeof AccountManagerEquipeRoute
   '/account-manager/messages': typeof AccountManagerMessagesRoute
-  '/account-manager/missions': typeof AccountManagerMissionsRoute
   '/account-manager/prestataires': typeof AccountManagerPrestatairesRoute
   '/account-manager/rendez-vous': typeof AccountManagerRendezVousRoute
   '/account-manager/suivi-commercial': typeof AccountManagerSuiviCommercialRoute
@@ -1342,6 +1488,14 @@ export interface FileRoutesById {
   '/organisation/membres': typeof OrganisationMembresRoute
   '/organisation/permissions': typeof OrganisationPermissionsRoute
   '/organisation/taches': typeof OrganisationTachesRoute
+  '/pole/equipe': typeof PoleEquipeRoute
+  '/pole/livrables': typeof PoleLivrablesRoute
+  '/pole/notifications': typeof PoleNotificationsRoute
+  '/pole/performance': typeof PolePerformanceRoute
+  '/pole/planning': typeof PolePlanningRoute
+  '/pole/propositions': typeof PolePropositionsRoute
+  '/pole/taches': typeof PoleTachesRoute
+  '/pole/validations': typeof PoleValidationsRoute
   '/sites-web/$id': typeof SitesWebIdRoute
   '/sites-web/mes-sites': typeof SitesWebMesSitesRoute
   '/sites-web/nouveau': typeof SitesWebNouveauRoute
@@ -1354,16 +1508,21 @@ export interface FileRoutesById {
   '/developpeur/': typeof DeveloppeurIndexRoute
   '/expert/': typeof ExpertIndexRoute
   '/organisation/': typeof OrganisationIndexRoute
+  '/pole/': typeof PoleIndexRoute
   '/sites-web/': typeof SitesWebIndexRoute
   '/_public/secteurs/$sector': typeof PublicSecteursSectorRoute
   '/account-manager/diagnostics/$id': typeof AccountManagerDiagnosticsIdRoute
   '/account-manager/dossiers/$id': typeof AccountManagerDossiersIdRoute
   '/account-manager/entreprises/$id': typeof AccountManagerEntreprisesIdRoute
   '/account-manager/entreprises/nouvelle': typeof AccountManagerEntreprisesNouvelleRoute
+  '/account-manager/missions/$id': typeof AccountManagerMissionsIdRoute
+  '/account-manager/poles/$id': typeof AccountManagerPolesIdRoute
   '/admin/clients/$id': typeof AdminClientsIdRoute
   '/admin/diagnostics/$id': typeof AdminDiagnosticsIdRoute
   '/admin/diagnostics/reel': typeof AdminDiagnosticsReelRoute
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
+  '/admin/missions/$id': typeof AdminMissionsIdRoute
+  '/admin/poles/$id': typeof AdminPolesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1379,15 +1538,19 @@ export interface FileRoutesById {
   '/organisation/equipes/$teamId': typeof OrganisationEquipesTeamIdRoute
   '/organisation/services/$departmentId': typeof OrganisationServicesDepartmentIdRoute
   '/organisation/strategies/$id': typeof OrganisationStrategiesIdRoute
+  '/pole/missions/$id': typeof PoleMissionsIdRoute
   '/_public/secteurs/': typeof PublicSecteursIndexRoute
   '/account-manager/diagnostics/': typeof AccountManagerDiagnosticsIndexRoute
   '/account-manager/dossiers/': typeof AccountManagerDossiersIndexRoute
   '/account-manager/entreprises/': typeof AccountManagerEntreprisesIndexRoute
+  '/account-manager/missions/': typeof AccountManagerMissionsIndexRoute
+  '/account-manager/poles/': typeof AccountManagerPolesIndexRoute
   '/admin/besoins/': typeof AdminBesoinsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/admin/diagnostics/': typeof AdminDiagnosticsIndexRoute
   '/admin/dossiers/': typeof AdminDossiersIndexRoute
   '/admin/missions/': typeof AdminMissionsIndexRoute
+  '/admin/poles/': typeof AdminPolesIndexRoute
   '/admin/prestataires/': typeof AdminPrestatairesIndexRoute
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
@@ -1401,6 +1564,7 @@ export interface FileRoutesById {
   '/crm/dossiers/': typeof CrmDossiersIndexRoute
   '/developpeur/sites-web/': typeof DeveloppeurSitesWebIndexRoute
   '/organisation/strategies/': typeof OrganisationStrategiesIndexRoute
+  '/pole/missions/': typeof PoleMissionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1420,6 +1584,7 @@ export interface FileRouteTypes {
     | '/mon-profil'
     | '/onboarding'
     | '/organisation'
+    | '/pole'
     | '/sales-presentation'
     | '/sites-web'
     | '/studio-ia'
@@ -1438,7 +1603,6 @@ export interface FileRouteTypes {
     | '/account-manager/documents'
     | '/account-manager/equipe'
     | '/account-manager/messages'
-    | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
@@ -1499,6 +1663,14 @@ export interface FileRouteTypes {
     | '/organisation/membres'
     | '/organisation/permissions'
     | '/organisation/taches'
+    | '/pole/equipe'
+    | '/pole/livrables'
+    | '/pole/notifications'
+    | '/pole/performance'
+    | '/pole/planning'
+    | '/pole/propositions'
+    | '/pole/taches'
+    | '/pole/validations'
     | '/sites-web/$id'
     | '/sites-web/mes-sites'
     | '/sites-web/nouveau'
@@ -1510,16 +1682,21 @@ export interface FileRouteTypes {
     | '/developpeur/'
     | '/expert/'
     | '/organisation/'
+    | '/pole/'
     | '/sites-web/'
     | '/secteurs/$sector'
     | '/account-manager/diagnostics/$id'
     | '/account-manager/dossiers/$id'
     | '/account-manager/entreprises/$id'
     | '/account-manager/entreprises/nouvelle'
+    | '/account-manager/missions/$id'
+    | '/account-manager/poles/$id'
     | '/admin/clients/$id'
     | '/admin/diagnostics/$id'
     | '/admin/diagnostics/reel'
     | '/admin/dossiers/$id'
+    | '/admin/missions/$id'
+    | '/admin/poles/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -1535,15 +1712,19 @@ export interface FileRouteTypes {
     | '/organisation/equipes/$teamId'
     | '/organisation/services/$departmentId'
     | '/organisation/strategies/$id'
+    | '/pole/missions/$id'
     | '/secteurs/'
     | '/account-manager/diagnostics/'
     | '/account-manager/dossiers/'
     | '/account-manager/entreprises/'
+    | '/account-manager/missions/'
+    | '/account-manager/poles/'
     | '/admin/besoins/'
     | '/admin/clients/'
     | '/admin/diagnostics/'
     | '/admin/dossiers/'
     | '/admin/missions/'
+    | '/admin/poles/'
     | '/admin/prestataires/'
     | '/admin/sites-web/'
     | '/app/besoins/'
@@ -1557,6 +1738,7 @@ export interface FileRouteTypes {
     | '/crm/dossiers/'
     | '/developpeur/sites-web/'
     | '/organisation/strategies/'
+    | '/pole/missions/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/connexion'
@@ -1581,7 +1763,6 @@ export interface FileRouteTypes {
     | '/account-manager/documents'
     | '/account-manager/equipe'
     | '/account-manager/messages'
-    | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
@@ -1642,6 +1823,14 @@ export interface FileRouteTypes {
     | '/organisation/membres'
     | '/organisation/permissions'
     | '/organisation/taches'
+    | '/pole/equipe'
+    | '/pole/livrables'
+    | '/pole/notifications'
+    | '/pole/performance'
+    | '/pole/planning'
+    | '/pole/propositions'
+    | '/pole/taches'
+    | '/pole/validations'
     | '/sites-web/$id'
     | '/sites-web/mes-sites'
     | '/sites-web/nouveau'
@@ -1654,16 +1843,21 @@ export interface FileRouteTypes {
     | '/developpeur'
     | '/expert'
     | '/organisation'
+    | '/pole'
     | '/sites-web'
     | '/secteurs/$sector'
     | '/account-manager/diagnostics/$id'
     | '/account-manager/dossiers/$id'
     | '/account-manager/entreprises/$id'
     | '/account-manager/entreprises/nouvelle'
+    | '/account-manager/missions/$id'
+    | '/account-manager/poles/$id'
     | '/admin/clients/$id'
     | '/admin/diagnostics/$id'
     | '/admin/diagnostics/reel'
     | '/admin/dossiers/$id'
+    | '/admin/missions/$id'
+    | '/admin/poles/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -1679,15 +1873,19 @@ export interface FileRouteTypes {
     | '/organisation/equipes/$teamId'
     | '/organisation/services/$departmentId'
     | '/organisation/strategies/$id'
+    | '/pole/missions/$id'
     | '/secteurs'
     | '/account-manager/diagnostics'
     | '/account-manager/dossiers'
     | '/account-manager/entreprises'
+    | '/account-manager/missions'
+    | '/account-manager/poles'
     | '/admin/besoins'
     | '/admin/clients'
     | '/admin/diagnostics'
     | '/admin/dossiers'
     | '/admin/missions'
+    | '/admin/poles'
     | '/admin/prestataires'
     | '/admin/sites-web'
     | '/app/besoins'
@@ -1701,6 +1899,7 @@ export interface FileRouteTypes {
     | '/crm/dossiers'
     | '/developpeur/sites-web'
     | '/organisation/strategies'
+    | '/pole/missions'
   id:
     | '__root__'
     | '/_public'
@@ -1718,6 +1917,7 @@ export interface FileRouteTypes {
     | '/mon-profil'
     | '/onboarding'
     | '/organisation'
+    | '/pole'
     | '/sales-presentation'
     | '/sites-web'
     | '/studio-ia'
@@ -1736,7 +1936,6 @@ export interface FileRouteTypes {
     | '/account-manager/documents'
     | '/account-manager/equipe'
     | '/account-manager/messages'
-    | '/account-manager/missions'
     | '/account-manager/prestataires'
     | '/account-manager/rendez-vous'
     | '/account-manager/suivi-commercial'
@@ -1797,6 +1996,14 @@ export interface FileRouteTypes {
     | '/organisation/membres'
     | '/organisation/permissions'
     | '/organisation/taches'
+    | '/pole/equipe'
+    | '/pole/livrables'
+    | '/pole/notifications'
+    | '/pole/performance'
+    | '/pole/planning'
+    | '/pole/propositions'
+    | '/pole/taches'
+    | '/pole/validations'
     | '/sites-web/$id'
     | '/sites-web/mes-sites'
     | '/sites-web/nouveau'
@@ -1809,16 +2016,21 @@ export interface FileRouteTypes {
     | '/developpeur/'
     | '/expert/'
     | '/organisation/'
+    | '/pole/'
     | '/sites-web/'
     | '/_public/secteurs/$sector'
     | '/account-manager/diagnostics/$id'
     | '/account-manager/dossiers/$id'
     | '/account-manager/entreprises/$id'
     | '/account-manager/entreprises/nouvelle'
+    | '/account-manager/missions/$id'
+    | '/account-manager/poles/$id'
     | '/admin/clients/$id'
     | '/admin/diagnostics/$id'
     | '/admin/diagnostics/reel'
     | '/admin/dossiers/$id'
+    | '/admin/missions/$id'
+    | '/admin/poles/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -1834,15 +2046,19 @@ export interface FileRouteTypes {
     | '/organisation/equipes/$teamId'
     | '/organisation/services/$departmentId'
     | '/organisation/strategies/$id'
+    | '/pole/missions/$id'
     | '/_public/secteurs/'
     | '/account-manager/diagnostics/'
     | '/account-manager/dossiers/'
     | '/account-manager/entreprises/'
+    | '/account-manager/missions/'
+    | '/account-manager/poles/'
     | '/admin/besoins/'
     | '/admin/clients/'
     | '/admin/diagnostics/'
     | '/admin/dossiers/'
     | '/admin/missions/'
+    | '/admin/poles/'
     | '/admin/prestataires/'
     | '/admin/sites-web/'
     | '/app/besoins/'
@@ -1856,6 +2072,7 @@ export interface FileRouteTypes {
     | '/crm/dossiers/'
     | '/developpeur/sites-web/'
     | '/organisation/strategies/'
+    | '/pole/missions/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1874,6 +2091,7 @@ export interface RootRouteChildren {
   MonProfilRoute: typeof MonProfilRoute
   OnboardingRoute: typeof OnboardingRoute
   OrganisationRoute: typeof OrganisationRouteWithChildren
+  PoleRoute: typeof PoleRouteWithChildren
   SalesPresentationRoute: typeof SalesPresentationRoute
   SitesWebRoute: typeof SitesWebRouteWithChildren
   StudioIaRoute: typeof StudioIaRoute
@@ -1985,6 +2203,13 @@ declare module '@tanstack/react-router' {
       path: '/organisation'
       fullPath: '/organisation'
       preLoaderRoute: typeof OrganisationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pole': {
+      id: '/pole'
+      path: '/pole'
+      fullPath: '/pole'
+      preLoaderRoute: typeof PoleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sales-presentation': {
@@ -2125,13 +2350,6 @@ declare module '@tanstack/react-router' {
       path: '/messages'
       fullPath: '/account-manager/messages'
       preLoaderRoute: typeof AccountManagerMessagesRouteImport
-      parentRoute: typeof AccountManagerRoute
-    }
-    '/account-manager/missions': {
-      id: '/account-manager/missions'
-      path: '/missions'
-      fullPath: '/account-manager/missions'
-      preLoaderRoute: typeof AccountManagerMissionsRouteImport
       parentRoute: typeof AccountManagerRoute
     }
     '/account-manager/prestataires': {
@@ -2603,6 +2821,69 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganisationTachesRouteImport
       parentRoute: typeof OrganisationRoute
     }
+    '/pole/': {
+      id: '/pole/'
+      path: '/'
+      fullPath: '/pole/'
+      preLoaderRoute: typeof PoleIndexRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/equipe': {
+      id: '/pole/equipe'
+      path: '/equipe'
+      fullPath: '/pole/equipe'
+      preLoaderRoute: typeof PoleEquipeRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/livrables': {
+      id: '/pole/livrables'
+      path: '/livrables'
+      fullPath: '/pole/livrables'
+      preLoaderRoute: typeof PoleLivrablesRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/notifications': {
+      id: '/pole/notifications'
+      path: '/notifications'
+      fullPath: '/pole/notifications'
+      preLoaderRoute: typeof PoleNotificationsRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/performance': {
+      id: '/pole/performance'
+      path: '/performance'
+      fullPath: '/pole/performance'
+      preLoaderRoute: typeof PolePerformanceRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/planning': {
+      id: '/pole/planning'
+      path: '/planning'
+      fullPath: '/pole/planning'
+      preLoaderRoute: typeof PolePlanningRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/propositions': {
+      id: '/pole/propositions'
+      path: '/propositions'
+      fullPath: '/pole/propositions'
+      preLoaderRoute: typeof PolePropositionsRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/taches': {
+      id: '/pole/taches'
+      path: '/taches'
+      fullPath: '/pole/taches'
+      preLoaderRoute: typeof PoleTachesRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/validations': {
+      id: '/pole/validations'
+      path: '/validations'
+      fullPath: '/pole/validations'
+      preLoaderRoute: typeof PoleValidationsRouteImport
+      parentRoute: typeof PoleRoute
+    }
     '/sites-web/': {
       id: '/sites-web/'
       path: '/'
@@ -2694,6 +2975,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountManagerEntreprisesNouvelleRouteImport
       parentRoute: typeof AccountManagerRoute
     }
+    '/account-manager/missions/': {
+      id: '/account-manager/missions/'
+      path: '/missions'
+      fullPath: '/account-manager/missions/'
+      preLoaderRoute: typeof AccountManagerMissionsIndexRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
+    '/account-manager/missions/$id': {
+      id: '/account-manager/missions/$id'
+      path: '/missions/$id'
+      fullPath: '/account-manager/missions/$id'
+      preLoaderRoute: typeof AccountManagerMissionsIdRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
+    '/account-manager/poles/': {
+      id: '/account-manager/poles/'
+      path: '/poles'
+      fullPath: '/account-manager/poles/'
+      preLoaderRoute: typeof AccountManagerPolesIndexRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
+    '/account-manager/poles/$id': {
+      id: '/account-manager/poles/$id'
+      path: '/poles/$id'
+      fullPath: '/account-manager/poles/$id'
+      preLoaderRoute: typeof AccountManagerPolesIdRouteImport
+      parentRoute: typeof AccountManagerRoute
+    }
     '/admin/besoins/': {
       id: '/admin/besoins/'
       path: '/besoins'
@@ -2755,6 +3064,27 @@ declare module '@tanstack/react-router' {
       path: '/missions'
       fullPath: '/admin/missions/'
       preLoaderRoute: typeof AdminMissionsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/missions/$id': {
+      id: '/admin/missions/$id'
+      path: '/missions/$id'
+      fullPath: '/admin/missions/$id'
+      preLoaderRoute: typeof AdminMissionsIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/poles/': {
+      id: '/admin/poles/'
+      path: '/poles'
+      fullPath: '/admin/poles/'
+      preLoaderRoute: typeof AdminPolesIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/poles/$id': {
+      id: '/admin/poles/$id'
+      path: '/poles/$id'
+      fullPath: '/admin/poles/$id'
+      preLoaderRoute: typeof AdminPolesIdRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/prestataires/': {
@@ -2953,6 +3283,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganisationStrategiesIdRouteImport
       parentRoute: typeof OrganisationRoute
     }
+    '/pole/missions/': {
+      id: '/pole/missions/'
+      path: '/missions'
+      fullPath: '/pole/missions/'
+      preLoaderRoute: typeof PoleMissionsIndexRouteImport
+      parentRoute: typeof PoleRoute
+    }
+    '/pole/missions/$id': {
+      id: '/pole/missions/$id'
+      path: '/missions/$id'
+      fullPath: '/pole/missions/$id'
+      preLoaderRoute: typeof PoleMissionsIdRouteImport
+      parentRoute: typeof PoleRoute
+    }
   }
 }
 
@@ -3012,7 +3356,6 @@ interface AccountManagerRouteChildren {
   AccountManagerDocumentsRoute: typeof AccountManagerDocumentsRoute
   AccountManagerEquipeRoute: typeof AccountManagerEquipeRoute
   AccountManagerMessagesRoute: typeof AccountManagerMessagesRoute
-  AccountManagerMissionsRoute: typeof AccountManagerMissionsRoute
   AccountManagerPrestatairesRoute: typeof AccountManagerPrestatairesRoute
   AccountManagerRendezVousRoute: typeof AccountManagerRendezVousRoute
   AccountManagerSuiviCommercialRoute: typeof AccountManagerSuiviCommercialRoute
@@ -3021,8 +3364,12 @@ interface AccountManagerRouteChildren {
   AccountManagerDossiersIdRoute: typeof AccountManagerDossiersIdRoute
   AccountManagerEntreprisesIdRoute: typeof AccountManagerEntreprisesIdRoute
   AccountManagerEntreprisesNouvelleRoute: typeof AccountManagerEntreprisesNouvelleRoute
+  AccountManagerMissionsIdRoute: typeof AccountManagerMissionsIdRoute
+  AccountManagerPolesIdRoute: typeof AccountManagerPolesIdRoute
   AccountManagerDossiersIndexRoute: typeof AccountManagerDossiersIndexRoute
   AccountManagerEntreprisesIndexRoute: typeof AccountManagerEntreprisesIndexRoute
+  AccountManagerMissionsIndexRoute: typeof AccountManagerMissionsIndexRoute
+  AccountManagerPolesIndexRoute: typeof AccountManagerPolesIndexRoute
 }
 
 const AccountManagerRouteChildren: AccountManagerRouteChildren = {
@@ -3032,7 +3379,6 @@ const AccountManagerRouteChildren: AccountManagerRouteChildren = {
   AccountManagerDocumentsRoute: AccountManagerDocumentsRoute,
   AccountManagerEquipeRoute: AccountManagerEquipeRoute,
   AccountManagerMessagesRoute: AccountManagerMessagesRoute,
-  AccountManagerMissionsRoute: AccountManagerMissionsRoute,
   AccountManagerPrestatairesRoute: AccountManagerPrestatairesRoute,
   AccountManagerRendezVousRoute: AccountManagerRendezVousRoute,
   AccountManagerSuiviCommercialRoute: AccountManagerSuiviCommercialRoute,
@@ -3042,8 +3388,12 @@ const AccountManagerRouteChildren: AccountManagerRouteChildren = {
   AccountManagerEntreprisesIdRoute: AccountManagerEntreprisesIdRoute,
   AccountManagerEntreprisesNouvelleRoute:
     AccountManagerEntreprisesNouvelleRoute,
+  AccountManagerMissionsIdRoute: AccountManagerMissionsIdRoute,
+  AccountManagerPolesIdRoute: AccountManagerPolesIdRoute,
   AccountManagerDossiersIndexRoute: AccountManagerDossiersIndexRoute,
   AccountManagerEntreprisesIndexRoute: AccountManagerEntreprisesIndexRoute,
+  AccountManagerMissionsIndexRoute: AccountManagerMissionsIndexRoute,
+  AccountManagerPolesIndexRoute: AccountManagerPolesIndexRoute,
 }
 
 const AccountManagerRouteWithChildren = AccountManagerRoute._addFileChildren(
@@ -3066,12 +3416,15 @@ interface AdminRouteChildren {
   AdminDiagnosticsIdRoute: typeof AdminDiagnosticsIdRoute
   AdminDiagnosticsReelRoute: typeof AdminDiagnosticsReelRoute
   AdminDossiersIdRoute: typeof AdminDossiersIdRoute
+  AdminMissionsIdRoute: typeof AdminMissionsIdRoute
+  AdminPolesIdRoute: typeof AdminPolesIdRoute
   AdminSitesWebIdRoute: typeof AdminSitesWebIdRoute
   AdminBesoinsIndexRoute: typeof AdminBesoinsIndexRoute
   AdminClientsIndexRoute: typeof AdminClientsIndexRoute
   AdminDiagnosticsIndexRoute: typeof AdminDiagnosticsIndexRoute
   AdminDossiersIndexRoute: typeof AdminDossiersIndexRoute
   AdminMissionsIndexRoute: typeof AdminMissionsIndexRoute
+  AdminPolesIndexRoute: typeof AdminPolesIndexRoute
   AdminPrestatairesIndexRoute: typeof AdminPrestatairesIndexRoute
   AdminSitesWebIndexRoute: typeof AdminSitesWebIndexRoute
 }
@@ -3092,12 +3445,15 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminDiagnosticsIdRoute: AdminDiagnosticsIdRoute,
   AdminDiagnosticsReelRoute: AdminDiagnosticsReelRoute,
   AdminDossiersIdRoute: AdminDossiersIdRoute,
+  AdminMissionsIdRoute: AdminMissionsIdRoute,
+  AdminPolesIdRoute: AdminPolesIdRoute,
   AdminSitesWebIdRoute: AdminSitesWebIdRoute,
   AdminBesoinsIndexRoute: AdminBesoinsIndexRoute,
   AdminClientsIndexRoute: AdminClientsIndexRoute,
   AdminDiagnosticsIndexRoute: AdminDiagnosticsIndexRoute,
   AdminDossiersIndexRoute: AdminDossiersIndexRoute,
   AdminMissionsIndexRoute: AdminMissionsIndexRoute,
+  AdminPolesIndexRoute: AdminPolesIndexRoute,
   AdminPrestatairesIndexRoute: AdminPrestatairesIndexRoute,
   AdminSitesWebIndexRoute: AdminSitesWebIndexRoute,
 }
@@ -3311,6 +3667,36 @@ const OrganisationRouteWithChildren = OrganisationRoute._addFileChildren(
   OrganisationRouteChildren,
 )
 
+interface PoleRouteChildren {
+  PoleEquipeRoute: typeof PoleEquipeRoute
+  PoleLivrablesRoute: typeof PoleLivrablesRoute
+  PoleNotificationsRoute: typeof PoleNotificationsRoute
+  PolePerformanceRoute: typeof PolePerformanceRoute
+  PolePlanningRoute: typeof PolePlanningRoute
+  PolePropositionsRoute: typeof PolePropositionsRoute
+  PoleTachesRoute: typeof PoleTachesRoute
+  PoleValidationsRoute: typeof PoleValidationsRoute
+  PoleIndexRoute: typeof PoleIndexRoute
+  PoleMissionsIdRoute: typeof PoleMissionsIdRoute
+  PoleMissionsIndexRoute: typeof PoleMissionsIndexRoute
+}
+
+const PoleRouteChildren: PoleRouteChildren = {
+  PoleEquipeRoute: PoleEquipeRoute,
+  PoleLivrablesRoute: PoleLivrablesRoute,
+  PoleNotificationsRoute: PoleNotificationsRoute,
+  PolePerformanceRoute: PolePerformanceRoute,
+  PolePlanningRoute: PolePlanningRoute,
+  PolePropositionsRoute: PolePropositionsRoute,
+  PoleTachesRoute: PoleTachesRoute,
+  PoleValidationsRoute: PoleValidationsRoute,
+  PoleIndexRoute: PoleIndexRoute,
+  PoleMissionsIdRoute: PoleMissionsIdRoute,
+  PoleMissionsIndexRoute: PoleMissionsIndexRoute,
+}
+
+const PoleRouteWithChildren = PoleRoute._addFileChildren(PoleRouteChildren)
+
 interface SitesWebRouteChildren {
   SitesWebIdRoute: typeof SitesWebIdRoute
   SitesWebMesSitesRoute: typeof SitesWebMesSitesRoute
@@ -3345,6 +3731,7 @@ const rootRouteChildren: RootRouteChildren = {
   MonProfilRoute: MonProfilRoute,
   OnboardingRoute: OnboardingRoute,
   OrganisationRoute: OrganisationRouteWithChildren,
+  PoleRoute: PoleRouteWithChildren,
   SalesPresentationRoute: SalesPresentationRoute,
   SitesWebRoute: SitesWebRouteWithChildren,
   StudioIaRoute: StudioIaRoute,

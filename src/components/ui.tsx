@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import {
   createContext,
   useContext,
@@ -525,9 +526,10 @@ export function Modal({
 
   const widths = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl' }
 
-  return (
+  // Au niveau de la page : dans un panneau au fond flou, « fixed » se limiterait à ce panneau.
+  return createPortal(
     <ModalContext.Provider value={{ close: onClose }}>
-      <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-ink-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-6">
+      <div className="an-modal fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-ink-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-6">
         <div className={cn('absolute inset-0', '')} onClick={onClose} aria-hidden />
         <div
           role="dialog"
@@ -549,9 +551,13 @@ export function Modal({
           <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
         </div>
       </div>
-    </ModalContext.Provider>
+    </ModalContext.Provider>,
+    modalRoot(),
   )
 }
+
+/** Zone de contenu de l'espace connecté (elle porte le thème), sinon la page. */
+export const modalRoot = () => document.querySelector('.an-main') ?? document.body
 
 export function useModal() {
   return useContext(ModalContext)

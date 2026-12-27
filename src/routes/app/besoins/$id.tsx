@@ -104,6 +104,13 @@ function BesoinDetail() {
         }
       />
 
+      {need.missionId ? (
+        <Alert tone="info" className="mb-5" title={need.decision?.covered === false ? 'Un devis est nécessaire pour ce besoin' : 'Ce besoin est couvert par votre abonnement'}>
+          {need.decision?.note ? <p data-no-translate>{need.decision.note}</p> : null}
+          <Link to={`/app/missions/${need.missionId}` as never} className="font-semibold underline">Suivre la mission</Link>
+        </Alert>
+      ) : null}
+
       {operations.live && canValidate ? (
         <Alert tone="success" className="mb-5" title="Des propositions vous attendent">
           <p>Comparez les propositions ci-dessous, puis acceptez ou refusez directement la proposition de votre choix.</p>

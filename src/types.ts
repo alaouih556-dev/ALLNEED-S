@@ -351,6 +351,8 @@ export interface Need {
   timeline: { at: string; label: string }[]
   volume?: string | null
   subscriptionId?: string | null
+  missionId?: string | null
+  decision?: { covered: boolean; note?: string } | null
   createdBy?: string
   createdAt?: string
   updatedAt?: string

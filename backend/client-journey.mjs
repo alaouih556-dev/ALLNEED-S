@@ -43,6 +43,8 @@ export function parseSlot(slot) {
   return { start: pad(start), end: end ? pad(end) : `${String(Math.floor(after / 60) % 24).padStart(2, '0')}:${String(after % 60).padStart(2, '0')}` }
 }
 
+/** Qui confirme l'abonnement d'un client : l'administrateur, son Account Manager, son commercial et son agent CRM. */
+const SUBSCRIPTION_VIEWERS = ['admin', 'am', 'commercial', 'crm']
 export function createClientJourney(deps) {
   const { db, saveDb, json, readBody, audit, pushNotification, notifyAdmins, pushRegistrationEvent, sendSmtpMail, hashPassword, openSession, accountPayload,
     ensureOrgForRegistration, ownerPermissions, crm, offers, needs, publishedDiagnostic, isPublished, notifyRestitutionPublished, sendRestitutionPublishedEmails, sessionSecret, appOrigin } = deps
@@ -361,7 +363,7 @@ export function createClientJourney(deps) {
         assign: ['admin', 'am'].includes(viewer), confirmMeeting: ['admin', 'am'].includes(viewer),
         advanced: viewer === 'commercial' && Boolean(diag) && !published, report: viewer === 'commercial' && statuses.advanced === 'validated' && !published,
         offer: viewer === 'commercial' && published && !offer, offerPayment: viewer === 'commercial' && Boolean(offer),
-        subscription: ['admin', 'am'].includes(viewer) && Boolean(pending),
+        subscription: SUBSCRIPTION_VIEWERS.includes(viewer) && Boolean(pending),
       },
       form: { situation: reg.situation || null, contactRole: reg.contactRole || '', source: reg.source || null, assessment: reg.assessment || [] },
       questions: questionsOut(reg, diag), diagnosticSubmittedAt: diag?.submittedAt || diag?.createdAt || null,
@@ -371,10 +373,10 @@ export function createClientJourney(deps) {
       requestedOffer: wanted ? { code: wanted.offerCode, name: wanted.offerName } : null,
       offer: offer ? { id: offer.id, code: offer.offerCode, name: offer.offerName || offer.offerCode, activatedAt: offer.acceptedAt || offer.decidedAt || null, note: money ? offer.note || '' : '', payment: money ? paymentState(offer, Number(offer.price) || 0) : null } : null,
       subscription: sub || pending ? {
-        active: sub ? { planCode: sub.planCode, planName: needs.plan(sub.planCode)?.name || sub.planCode, startDate: sub.startDate, periodEnd: sub.periodEnd, payment: money && sub.payments ? paymentState(sub, subscriptionDue(sub)) : null } : null,
-        pending: pending ? { id: pending.id, planCode: pending.planCode, planName: needs.plan(pending.planCode)?.name || pending.planCode, requestType: pending.requestType || 'activation', requestedAt: pending.requestedAt, payment: money ? paymentState(pending, subscriptionDue(pending)) : null } : null,
+        active: sub ? { planCode: sub.planCode, planName: needs.plan(sub.planCode)?.name || sub.planCode, startDate: sub.startDate, periodEnd: sub.periodEnd, payment: sub.payments ? paymentState(sub, subscriptionDue(sub)) : null } : null,
+        pending: pending ? { id: pending.id, planCode: pending.planCode, planName: needs.plan(pending.planCode)?.name || pending.planCode, requestType: pending.requestType || 'activation', requestedAt: pending.requestedAt, payment: paymentState(pending, subscriptionDue(pending)) } : null,
       } : null,
-      events: (reg.events || []).filter((e) => money || !/paiement/.test(e.type)).map((e) => ({ id: e.id, type: e.type, at: e.at, note: e.note, by: userById(e.byUserId)?.name || '' })).reverse(),
+      events: (reg.events || []).filter((e) => money || e.type !== 'paiement_offre').map((e) => ({ id: e.id, type: e.type, at: e.at, note: e.note, by: userById(e.byUserId)?.name || '' })).reverse(),
       active: org ? org.active !== false : true,
     }
   }
@@ -530,7 +532,7 @@ export function createClientJourney(deps) {
     const offer = { id: newId('off'), orgId: reg.orgId, organizationId: reg.orgId, diagnosticId: diag.id, offerCode: item.code, offerName: item.name, price: item.price, status: 'actif', note, activationKey: key, activatedBy: user.id, activatedByName: user.name || '', acceptedAt: now, decidedAt: now, decidedBy: user.id, acceptedByConciergeId: managerOf(reg)?.id || null, payments: [], createdAt: now, updatedAt: now }
     db.offers.push(offer)
     if (payment) appendPayment(offer, payment, key, user)
-    offers.ensureMissions(offer)
+    offers.ensureMissions(offer, user)
     const org = orgById(reg.orgId)
     org.modules = { ...(org.modules || {}), missions: true, abonnement: true }
     const state = paymentState(offer, item.price)
@@ -557,6 +559,11 @@ export function createClientJourney(deps) {
     if (!sub) throw httpError(409, 'aucun abonnement en attente pour ce client', 'SUBSCRIPTION_REQUIRED')
     return sub
   }
+  /** Commercial et agent CRM du dossier : ils enregistrent le paiement et valident comme l'Account Manager. */
+  function notifySubscriptionTeam(reg, by, type, title, message) {
+    notifyManagers(reg, type, title, message)
+    for (const id of new Set([reg.commercialId, reg.crmUserId])) if (id && id !== by?.id) notifyUser(userById(id), reg, type, title, message)
+  }
   function addSubscriptionPayment(user, reg, body) {
     const key = requestKey(body), sub = requirePending(reg)
     if (alreadyPaid(sub, key)) return
@@ -565,6 +572,7 @@ export function createClientJourney(deps) {
     appendPayment(sub, payment, key, user)
     event(reg, 'paiement_abonnement', user, `${payment.amount} MAD`)
     notifyClients(reg, 'payment_received', 'Paiement reçu', `Votre paiement de ${payment.amount} MAD est enregistré. Votre abonnement sera activé après validation.`, '/app/mon-abonnement-besoins')
+    notifySubscriptionTeam(reg, user, 'subscription_payment', 'Paiement de l’abonnement reçu', `${reg.orgName} : ${payment.amount} MAD enregistrés par ${user.name || user.email}.`)
     saveDb(db); audit('journey.subscription.payment', { by: user.id, org: reg.orgId, subscription: sub.id, amount: payment.amount })
   }
   /** Une demande d'abonnement de ce parcours ne s'active qu'entièrement payée. */
@@ -583,6 +591,7 @@ export function createClientJourney(deps) {
     event(reg, 'abonnement_active', user, needs.plan(sub.planCode)?.name || '')
     event(reg, 'besoins_ouvert', user)
     notifyClients(reg, 'needs_granted', 'Votre espace Besoins est ouvert', 'Votre paiement est validé et votre abonnement est actif. Vous pouvez déposer vos besoins.', '/app/besoins')
+    notifySubscriptionTeam(reg, user, 'subscription_activated', 'Abonnement activé', `${reg.orgName} : l’abonnement ${needs.plan(sub.planCode)?.name || ''} est validé par ${user.name || user.email}.`)
     saveDb(db); audit('journey.subscription.activate', { by: user.id, org: org.id, subscription: sub.id })
     await needs.sendEmails(org, sub)
   }
@@ -679,8 +688,8 @@ export function createClientJourney(deps) {
       }
       case 'POST offer': only('commercial'); activateOffer(user, reg, body); return done(201)
       case 'POST offer/payments': only('commercial'); addOfferPayment(user, reg, body); return done(201)
-      case 'POST subscription/payments': only('admin', 'am'); addSubscriptionPayment(user, reg, body); return done(201)
-      case 'POST subscription/activate': only('admin', 'am'); await activateSubscription(user, reg); return done()
+      case 'POST subscription/payments': only(...SUBSCRIPTION_VIEWERS); addSubscriptionPayment(user, reg, body); return done(201)
+      case 'POST subscription/activate': only(...SUBSCRIPTION_VIEWERS); await activateSubscription(user, reg); return done()
       default: return send(404, { error: 'route inconnue' })
     }
   }
@@ -695,7 +704,9 @@ export function createClientJourney(deps) {
   /** Le client a choisi une offre ou un abonnement : l'équipe concernée est prévenue. */
   function onSubscriptionSelected(org, planName) {
     const reg = regForOrg(org.id)
-    if (reg) event(reg, 'abonnement_choisi', db.users.find((u) => u.id === reg.userId), planName)
+    if (!reg) return
+    event(reg, 'abonnement_choisi', db.users.find((u) => u.id === reg.userId), planName)
+    for (const id of new Set([reg.commercialId, reg.crmUserId])) if (id) notifyUser(userById(id), reg, 'subscription_requested', 'Abonnement à valider', `${reg.orgName} a choisi l’abonnement ${planName}. Enregistrez son paiement puis validez l’abonnement.`)
   }
   return {
     handle: wrap(handle), handlePublic: wrap(handlePublic), accessOf, submitDiagnostic, checkSlot, onRegistration, duplicateRegistration, publicRegistration, assertSubscriptionPaid, onSubscriptionSelected,

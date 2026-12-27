@@ -37,12 +37,13 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null)
 
 /** Espace de travail ouvert par défaut pour un rôle (null si aucun espace n’existe). */
-export function workspacePathForRole(role?: string | null): '/organisation' | '/account-manager' | '/expert' | '/app' | '/commercial' | '/crm' | null {
+export function workspacePathForRole(role?: string | null): '/organisation' | '/account-manager' | '/expert' | '/app' | '/commercial' | '/crm' | '/pole' | null {
   if (role === 'admin' || role === 'staff') return '/organisation'
   if (role === 'agent' || role === 'crm') return '/crm'
   if (role === 'sales') return '/commercial'
   if (role === 'concierge') return '/account-manager'
   if (role === 'prestataire') return '/expert'
+  if (role === 'responsable_pole' || role === 'employe_pole') return '/pole'
   if (role && ['dirigeant', 'manager', 'collaborateur'].includes(role)) return '/app'
   return null
 }

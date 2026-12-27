@@ -72,7 +72,7 @@ function BesoinsSubscriptionPage() {
 
       {loading ? <p className="text-sm text-ink-500">Chargement de votre abonnement…</p> : null}
       {error ? <Alert tone="danger" title="Abonnement indisponible">{error}</Alert> : null}
-      {requestSent ? <Alert tone="success" className="mb-5" title="Demande envoyée">Votre Account Manager est prévenu. Réglez votre abonnement auprès de lui : il enregistre le paiement et ouvre votre espace Besoins.</Alert> : null}
+      {requestSent ? <Alert tone="success" className="mb-5" title="Demande envoyée">Votre équipe ALLNEEDS est prévenue. Réglez votre abonnement auprès de votre Account Manager ou de votre commercial : le paiement est enregistré, puis votre espace Besoins s’ouvre.</Alert> : null}
 
       {prereqBlock ? (
         <Card className="p-6">
@@ -164,7 +164,7 @@ function BesoinsSubscriptionPage() {
           <FileText className="mt-0.5 h-4 w-4 text-ink-400" />
           <p className="text-xs leading-relaxed text-ink-500">
              Aucun débit ni aucune activation ne sont déclenchés depuis cette page. La formule devient active uniquement
-             après réception de votre paiement et validation par votre Account Manager. Aucune offre d’accompagnement ni abonnement SaaS n’est modifié.
+             après réception de votre paiement et validation par votre équipe ALLNEEDS. Aucune offre d’accompagnement ni abonnement SaaS n’est modifié.
           </p>
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-[11px] text-ink-400"><Clock3 size={12} /> Un contenu marqué « Contenu à valider » sera précisé par votre Account Manager.</p>
@@ -174,7 +174,7 @@ function BesoinsSubscriptionPage() {
         open={confirm.open}
         onClose={confirm.close}
          title={current ? 'Demander un changement de formule' : 'Confirmer la demande'}
-         description="La formule ne sera appliquée qu’après réception de votre paiement et validation par votre Account Manager. L’historique est conservé."
+         description="La formule ne sera appliquée qu’après réception de votre paiement et validation par votre équipe ALLNEEDS. L’historique est conservé."
       >
         {selected ? (
           <div className="space-y-4">

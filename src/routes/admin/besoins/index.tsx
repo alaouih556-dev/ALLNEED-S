@@ -5,6 +5,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { Check, Filter, Plus, Search, Star, X } from 'lucide-react'
 import { useDemo, makeQuote } from '@/store/store'
 import { useAuth } from '@/features/auth/AuthContext'
+import { NeedDecision } from '@/features/delivery/links'
 import { useOperationalNeeds } from '@/features/operations/useOperationalNeeds'
 import { PageHeader } from '@/components/layouts'
 import {
@@ -196,6 +197,7 @@ function AdminNeeds() {
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {operations.live ? <NeedDecision need={need} onDone={operations.refresh} /> : null}
                       {!operations.live ? <Button
                         size="sm"
                         variant="outline"

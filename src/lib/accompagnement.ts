@@ -153,39 +153,6 @@ export function acceptOffer(offerCode: OfferCode): Promise<{ offer: OfferRecord;
   return apiRequest('/api/offers/accept', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ offerCode }) })
 }
 
-export function fetchClientMissions(): Promise<{ offer: OfferRecord; missions: Mission[] }> {
-  return apiRequest('/api/missions')
-}
-
-export function fetchMission(id: string): Promise<Mission> {
-  return apiRequest(`/api/missions/${encodeURIComponent(id)}`)
-}
-
-export type MissionPatch = Partial<Omit<Mission, 'status' | 'clientFeedback'>> & {
-  status?: MissionStatus
-  clientDecision?: 'validate' | 'request_correction'
-  clientFeedback?: string | null
-}
-
-export function patchMission(id: string, patch: MissionPatch): Promise<Mission> {
-  if (patch.clientDecision) {
-    return apiRequest(`/api/missions/${encodeURIComponent(id)}/validation`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: patch.clientDecision === 'request_correction' ? 'correction' : 'validate', feedback: patch.clientFeedback }),
-    })
-  }
-  return apiRequest(`/api/missions/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) })
-}
-
-export function fetchConciergeMissions(): Promise<Mission[]> {
-  return apiRequest<Mission[]>('/api/account-manager/missions')
-}
-
-export function fetchAdminMissions(): Promise<Mission[]> {
-  return apiRequest<Mission[]>('/api/admin/missions')
-}
-
 export function fetchAdminOffers(): Promise<{ offers: OfferRecord[]; catalog: OfferCatalogItem[] }> {
   return apiRequest('/api/admin/offers')
 }

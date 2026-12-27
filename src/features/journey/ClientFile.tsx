@@ -10,12 +10,13 @@ import { useApiResource } from '@/lib/useApiResource'
 import { AdvancedDiagnostic } from './AdvancedDiagnostic'
 import { ReportEditor } from './ReportEditor'
 import { ReportView } from './ReportView'
+import { OrgMissions } from '@/features/delivery/links'
 import {
   EVENT_LABEL, LIFECYCLE, MEETING_FORMAT, MEETING_STATUS, PAYMENT_METHOD, PAYMENT_STATUS, SITUATION, clientFilePath, dateTime, dayLong, dayShort, errorText, localDay, mad, newKey, reached, send,
   type ClientFile as File, type Lifecycle, type PaymentMethod, type PaymentState, type Person,
 } from './core'
 
-type Tab = 'dossier' | 'initial' | 'approfondi' | 'rapport' | 'offre' | 'abonnement' | 'historique'
+type Tab = 'dossier' | 'initial' | 'approfondi' | 'rapport' | 'offre' | 'abonnement' | 'missions' | 'historique'
 
 /** Dossier client partagé par l'administration, l'Account Manager, le commercial et l'agent CRM affectés. */
 export function ClientFile({ id }: { id: string }) {
@@ -34,6 +35,7 @@ export function ClientFile({ id }: { id: string }) {
     { value: 'rapport', label: 'Rapport', show: Boolean(data.report) || data.statuses.report === 'validated' || own },
     { value: 'offre', label: data.viewer === 'crm' ? 'Offre' : 'Offre et paiements', show: Boolean(data.offer) || data.can.offer || Boolean(data.requestedOffer) },
     { value: 'abonnement', label: 'Abonnement', show: Boolean(data.subscription) || Boolean(data.offer) },
+    { value: 'missions', label: 'Missions', show: Boolean(data.offer && data.orgId) },
     { value: 'historique', label: 'Historique', show: true },
   ]
   const props = { file: data, onChange: setData }
@@ -55,6 +57,7 @@ export function ClientFile({ id }: { id: string }) {
       {tab === 'rapport' ? <ReportTab {...props} /> : null}
       {tab === 'offre' ? <OfferTab {...props} /> : null}
       {tab === 'abonnement' ? <SubscriptionTab {...props} /> : null}
+      {tab === 'missions' && data.orgId ? <OrgMissions orgId={data.orgId} /> : null}
       {tab === 'historique' ? <History file={data} /> : null}
     </div>
   )

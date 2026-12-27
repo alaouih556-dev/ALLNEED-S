@@ -185,38 +185,22 @@ try {
   // Client : lit le détail, met à jour sa réponse, ne peut PAS changer le statut.
   x = await req(`/api/missions/${missionId}`, { cookie: ownerACookie })
   assert(x.r.status === 200 && x.data.id === missionId, 'client: détail mission')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: ownerACookie, body: { instructionsResponse: 'Éléments transmis', clientFeedback: 'Retour client', status: 'termine' } })
-  assert(x.r.status === 200 && x.data.instructionsResponse === 'Éléments transmis' && x.data.clientFeedback === 'Retour client', 'client: réponse enregistrée')
-  assert(x.data.status === 'a_faire' && x.data.completedAt === null, 'client: statut non modifiable')
+  // L'ancienne écriture directe est fermée à tous : le circuit complet est testé par test-delivery.mjs.
+  const closed = async (cookie, path, body) => { const r = await req(path, { method: 'PATCH', cookie, body }); return r.r.status === 410 && r.data.code === 'MISSION_WORKFLOW' }
+  assert(await closed(ownerACookie, `/api/missions/${missionId}`, { status: 'termine', clientFeedback: 'x' }), 'client: statut non modifiable')
+  x = await req(`/api/missions/${missionId}`, { cookie: ownerACookie })
+  assert(x.data.status === 'a_faire' && x.data.completedAt === null && !('instructions' in x.data), 'client: rien n’a changé, aucune donnée interne')
 
   // Isolation entreprise : un autre client n'accède pas à la mission.
   x = await req(`/api/missions/${missionId}`, { cookie: ownerBCookie })
   assert(x.r.status === 403, 'H: client d’une autre entreprise refusé')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: ownerBCookie, body: { clientFeedback: 'x' } })
-  assert(x.r.status === 403, 'H: PATCH d’une autre entreprise refusé')
-
   // Concierge NON affecté : aucune mission dans son portefeuille, aucun accès.
   x = await req('/api/account-manager/missions', { cookie: conciergeBCookie })
   assert(x.r.status === 200 && !x.data.some((m) => m.id === missionId), 'I: concierge non affecté ne voit pas la mission')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeBCookie, body: { status: 'en_cours' } })
-  assert(x.r.status === 403, 'I: concierge non affecté ne peut pas modifier')
-
   // Concierge affecté : voit la mission + transitions de statut (a_faire -> en_cours -> a_valider_client).
   x = await req('/api/account-manager/missions', { cookie: conciergeACookie })
   assert(x.r.status === 200 && x.data.some((m) => m.id === missionId && m.orgName === 'Clinique A'), 'J: concierge affecté voit la mission')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'en_cours', priority: 'haute', instructions: 'Cadrer le périmètre.' } })
-  assert(x.r.status === 200 && x.data.status === 'en_cours' && x.data.priority === 'haute' && x.data.instructions === 'Cadrer le périmètre.', 'J: en_cours + champs opérationnels')
-  // Statut legacy 'en_attente_client' est normalisé en 'a_valider_client'.
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'en_attente_client' } })
-  assert(x.r.status === 200 && x.data.status === 'a_valider_client', 'J: en_attente_client normalisé en a_valider_client')
-  // Le personnel NE PEUT PAS passer à validee_client (réservé au client).
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'validee_client' } })
-  assert(x.r.status === 403, 'J: personnel ne peut pas valider à la place du client')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'invalide' } })
-  assert(x.r.status === 403, 'J: statut invalide refusé')
-  // Le personnel peut passer à terminee uniquement depuis validee_client (ici refusé car pas encore validée).
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: conciergeACookie, body: { status: 'termine' } })
-  assert(x.r.status === 409, 'J: termine refusé avant validation client (normalisé terminee, prérequis non rempli)')
+  for (const status of ['en_cours', 'en_attente_client', 'validee_client', 'termine']) assert(await closed(conciergeACookie, `/api/missions/${missionId}`, { status }), `J: ${status} ne se force plus`)
 
   // Admin : vue globale + modification (statuts opérationnels uniquement).
   x = await req('/api/admin/missions', { cookie: adminCookie })
@@ -225,11 +209,7 @@ try {
   assert(x.data.filter((mission) => mission.orgId === orgPerformance).length === 5, 'K: offre PERFORMANCE limitée à cinq axes')
   assert(x.data.filter((mission) => mission.orgId === orgPro).map((mission) => mission.axisKey).join('|') === catalogAxes.PRO, 'K: admin voit uniquement les axes PRO autorisés')
   assert(x.data.filter((mission) => mission.orgId === orgPerformance).map((mission) => mission.axisKey).join('|') === catalogAxes.PERFORMANCE, 'K: admin voit uniquement les axes PERFORMANCE autorisés')
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: adminCookie, body: { status: 'en_cours' } })
-  assert(x.r.status === 200 && x.data.status === 'en_cours' && x.data.completedAt === null, 'K: admin modifie et complète le statut')
-  // L'admin ne peut pas non plus forcer validee_client.
-  x = await req(`/api/missions/${missionId}`, { method: 'PATCH', cookie: adminCookie, body: { status: 'validee_client' } })
-  assert(x.r.status === 403, 'K: admin ne peut pas forcer validee_client')
+  assert(await closed(adminCookie, `/api/missions/${missionId}`, { status: 'validee_client' }), 'K: l’admin ne force aucun statut')
 
   console.log('OK phase 5 missions: mapping axes 2/4/5 · STARTER/BASIQUE · URL hors plan · données legacy · OFFER_REQUIRED · client détail/réponse · pas de duplication · isolation · portefeuille concierge · transitions staff · staff ne peut pas valider · admin ne peut pas forcer validee_client')
 } finally {

@@ -157,7 +157,7 @@ function relativeTime(t: number) {
   return new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-const mad = (n: number) => `${new Intl.NumberFormat('fr-FR').format(Math.round(n))} MAD`
+const mad = (n: number) => Math.round(n) === 0 ? '0' : `${new Intl.NumberFormat('fr-FR').format(Math.round(n))} MAD`
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */

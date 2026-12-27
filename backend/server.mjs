@@ -18,6 +18,8 @@ import { createWebsites } from './websites.mjs'
 import { createMagnific } from './magnific.mjs'
 import { createStudio } from './studio.mjs'
 import { createClientJourney } from './client-journey.mjs'
+import { createDelivery } from './delivery/index.mjs'
+import { DELIVERY_TABLES, POLE_ROLES, prepareDelivery } from './delivery/catalog.mjs'
 
 const scrypt = promisify(scryptCallback)
 // Vercel : pas de disque durable, chaque requête relit et écrit directement Supabase.
@@ -49,11 +51,13 @@ const PROJECT_TABLES = {
   managedFiles: 'v46_managed_files', websiteRequests: 'v46_website_requests', websiteEvents: 'v46_website_events', websiteDeliveries: 'v46_website_deliveries',
   websiteRevisions: 'v46_website_revisions', websiteNotes: 'v46_website_notes', websiteImports: 'v46_website_imports', magnificGenerations: 'v46_magnific_generations',
 }
-/** Studio IA reconstruit : tables isolées, une table absente (migration non appliquée) ne bloque jamais le reste. */
+/** Studio IA et pôles d'expertise : tables isolées, une table absente (migration non appliquée) ne bloque jamais le reste. */
 const STUDIO_TABLES = {
   studioProfiles: 'v46_studio_profiles', studioBrands: 'v46_studio_brands', studioWorkspaces: 'v46_studio_workspaces', studioGenerations: 'v46_studio_generations',
   studioAssets: 'v46_studio_assets', studioWebsites: 'v46_studio_websites', studioWebsiteVersions: 'v46_studio_website_versions', studioNewsletters: 'v46_studio_newsletters',
   studioSocialPosts: 'v46_studio_social_posts', studioSettings: 'v46_studio_settings',
+  // Pôles d'expertise et missions : même isolement.
+  ...DELIVERY_TABLES,
 }
 
 const emptyDb = () => ({
@@ -129,13 +133,18 @@ async function remoteRows(table) {
  * non encore appliquée) pour ne jamais casser le chargement global. Les tables
  * "cœur" (organizations/users/invitations) restent, elles, obligatoires.
  */
+/** Tables absentes de Supabase au dernier chargement : jamais écrites, et les écrans concernés le disent. */
+const missingTables = new Set()
 async function remoteRowsOptional(table) {
   try {
-    return await remoteRows(table)
+    const rows = await remoteRows(table)
+    missingTables.delete(table)
+    return rows
   } catch (error) {
     const message = String(error?.message || error)
     if (/Could not find the table|PGRST205|does not exist|relation .* does not exist/i.test(message)) {
-      console.warn(`Table Supabase absente (${table}). Appliquez database/migrations/2026-10-10-01-parcours-v46.sql.`)
+      missingTables.add(table)
+      console.warn(`Table Supabase absente (${table}). Appliquez les migrations du dossier database/migrations.`)
       return []
     }
     throw error
@@ -180,7 +189,7 @@ async function loadDb(includeCrm = true) {
 function buildRemoteRows(data, includeCrm) {
   const tables = new Map()
   tables.set('v46_organizations', data.orgs.map((org) => ({ id: org.id, name: org.name, slug: org.slug, sector: org.sector, active: org.active !== false, modules: org.modules || {}, metadata: Object.fromEntries(Object.entries(org).filter(([key]) => !['id','name','slug','sector','active','modules'].includes(key))) })))
-  tables.set('v46_users', data.users.map((user) => ({ id: user.id, organization_id: ['admin','concierge','prestataire','sales','agent','crm','staff'].includes(user.role) ? null : (user.orgIds?.[0] || null), email: user.email, name: user.name || '', role: user.role, active: user.active !== false, password_hash: user.passwordHash || null, password_configured: user.passwordConfigured === true, permissions: user.permissions || [], sectors: user.sectors || [], metadata: Object.fromEntries(Object.entries(user).filter(([key]) => !['id','organization_id','email','name','role','active','passwordHash','passwordConfigured','permissions','sectors','orgIds'].includes(key))) })))
+  tables.set('v46_users', data.users.map((user) => ({ id: user.id, organization_id: ['admin','concierge','prestataire','sales','agent','crm','staff',...POLE_ROLES].includes(user.role) ? null : (user.orgIds?.[0] || null), email: user.email, name: user.name || '', role: user.role, active: user.active !== false, password_hash: user.passwordHash || null, password_configured: user.passwordConfigured === true, permissions: user.permissions || [], sectors: user.sectors || [], metadata: Object.fromEntries(Object.entries(user).filter(([key]) => !['id','organization_id','email','name','role','active','passwordHash','passwordConfigured','permissions','sectors','orgIds'].includes(key))) })))
   tables.set('v46_concierge_organizations', data.users.filter((user) => user.role === 'concierge').flatMap((user) => (user.orgIds || []).filter((id) => id !== '*').map((orgId) => ({ id: `${user.id}:${orgId}`, concierge_user_id: user.id, organization_id: orgId }))))
   tables.set('v46_invitations', data.invitations.map((inv) => ({ id: inv.id, organization_id: inv.orgId || null, email: inv.email, name: inv.name || '', role: inv.role, permissions: inv.permissions || [], kind: inv.kind, invitation_metadata: inv.metadata || {}, token_hash: inv.tokenHash, created_by: inv.createdBy || null, created_at: inv.createdAt, expires_at: inv.expiresAt, used_at: inv.usedAt || null, revoked_at: inv.revokedAt || null, last_email_at: inv.lastEmailAt || null, last_email_status: inv.lastEmailStatus || null, last_email_error: inv.lastEmailError || null, metadata: {} })))
   for (const [key, table] of Object.entries(COLLECTION_TABLES)) {
@@ -230,7 +239,7 @@ async function applyRemoteRows(tables) {
   // CRM en dernier : une table CRM absente (migration non appliquée) ne bloque pas le reste de la synchronisation.
   // Tables isolées (CRM, Studio IA) : chacune réussit ou échoue seule, sans bloquer les suivantes.
   const failures = []
-  for (const { table, current, previous } of entries.filter((entry) => crmTables.has(entry.table))) {
+  for (const { table, current, previous } of entries.filter((entry) => crmTables.has(entry.table) && !missingTables.has(entry.table))) {
     try {
       await upsertRows(table, current, previous)
       await deleteRows(table, current, previous)
@@ -287,15 +296,7 @@ const OFFER_CATALOG = [
     summary: 'Piloter l’ensemble des chantiers avec un accompagnement renforcé jusqu’au bilan.',
   },
 ]
-const MISSION_AXES = [
-  { key: 'commercial', title: 'Commercial & force de vente', description: 'Structurer la démarche commerciale et renforcer la performance de vente.', minimumOffer: 'BASIQUE' },
-  { key: 'marketing', title: 'Visibilité, marketing & communication', description: 'Développer la visibilité et coordonner les actions marketing et de communication.', minimumOffer: 'BASIQUE' },
-  { key: 'rh', title: 'RH & organisation', description: 'Faire progresser l’organisation, les rôles et les pratiques RH.', minimumOffer: 'PRO' },
-  { key: 'juridique', title: 'Réduction des charges & juridique', description: 'Identifier les leviers de maîtrise des charges et sécuriser les sujets juridiques.', minimumOffer: 'PRO' },
-  { key: 'financement', title: 'Accompagnement & programmes de financement', description: 'Identifier et piloter les accompagnements et financements adaptés.', minimumOffer: 'PERFORMANCE' },
-]
 const MISSION_STATUSES = new Set(['a_faire', 'en_cours', 'a_valider_client', 'validee_client', 'terminee'])
-const STAFF_MISSION_STATUSES = new Set(['a_faire', 'en_cours', 'a_valider_client', 'terminee'])
 const OFFER_STATUSES = new Set(['draft', 'en_attente_validation', 'actif', 'refuse', 'suspendu', 'expire'])
 
 function normalizeOfferStatus(value) {
@@ -313,12 +314,10 @@ function normalizeOfferCode(value) {
   return OFFER_CODES.includes(code) ? code : null
 }
 
-/** Axes métier inclus dans l'offre acceptée. STARTER est traité comme BASIQUE. */
+/** Missions incluses dans une offre, lues dans les modèles configurés (« Gestion des missions »). STARTER est traité comme BASIQUE. */
 function missionAxesForOffer(code) {
   const normalized = normalizeOfferCode(code)
-  if (!normalized) return []
-  const levels = { BASIQUE: 1, PRO: 2, PERFORMANCE: 3 }
-  return MISSION_AXES.filter((axis) => levels[axis.minimumOffer] <= levels[normalized]).map(({ minimumOffer, ...axis }) => ({ ...axis, contentStatus: 'a_valider' }))
+  return normalized ? delivery.templatesFor(normalized).map((t) => ({ key: t.axisKey || t.id, title: t.title, description: t.description, contentStatus: t.contentStatus })) : []
 }
 
 function offerCatalogItem(code) {
@@ -378,45 +377,16 @@ function recommendOfferSource(diagnostic) {
   return normalizeOfferCode(analysis.recommendedOfferCode || diagnostic.recommendedOfferCode) ? 'explicit' : 'heuristique_a_valider'
 }
 
-/** Génère les missions d'une offre acceptée de façon idempotente (jamais de doublon). */
-function ensureMissionsForOffer(offer) {
-  const existing = db.missions.filter((mission) => mission.offerRecordId === offer.id)
-  const now = new Date().toISOString()
-  const concierge = conciergeForOrg(offer.orgId)
-  const existingAxes = existing.filter((mission, index, rows) => mission.axisKey && rows.findIndex((item) => item.axisKey === mission.axisKey) === index)
-  const existingAxisKeys = new Set(existingAxes.map((mission) => mission.axisKey))
-  const created = missionAxesForOffer(offer.offerCode).filter((axis) => !existingAxisKeys.has(axis.key)).map((template, index) => ({
-    id: `mis-${randomBytes(12).toString('hex')}`,
-    orgId: offer.orgId,
-    offerRecordId: offer.id,
-    offerCode: normalizeOfferCode(offer.offerCode),
-    axisKey: template.key,
-    title: template.title,
-    description: template.description,
-    contentStatus: template.contentStatus || 'a_valider',
-    status: 'a_faire',
-    priority: index === 0 ? 'haute' : 'normale',
-    dueDate: null,
-    assignedConciergeId: (concierge?.id) || offer.acceptedByConciergeId || null,
-    instructions: '',
-    deliverables: [],
-    documents: [],
-    clientFeedback: null,
-    order: missionAxesForOffer(offer.offerCode).findIndex((axis) => axis.key === template.key),
-    createdAt: now,
-    updatedAt: now,
-    completedAt: null,
-  }))
-  db.missions.push(...created)
-  return [...existingAxes, ...created].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+/** Génère les missions d'une offre acceptée, une seule fois (jamais de doublon). */
+function ensureMissionsForOffer(offer, user = null) {
+  return delivery.generateForOffer(offer, user).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
 }
 
 function missionsForAcceptedOffer(offer) {
   const axes = ensureMissionsForOffer(offer)
-  const allowedKeys = new Set(missionAxesForOffer(offer.offerCode).map((axis) => axis.key))
+  const allowedKeys = new Set(axes.map((axis) => axis.axisKey))
   const legacyActions = db.missions.filter((mission) => mission.offerRecordId === offer.id && !mission.axisKey)
   return axes
-    .filter((mission) => allowedKeys.has(mission.axisKey))
     .map((mission) => ({
       ...mission,
       offerCode: normalizeOfferCode(offer.offerCode),
@@ -426,11 +396,13 @@ function missionsForAcceptedOffer(offer) {
     }))
 }
 
+/** Vue client d'une mission : aucune donnée interne (équipe, consignes, blocages…). Le détail complet passe par /api/delivery. */
+const clientMission = ({ id, orgId, offerRecordId, offerCode, axisKey, title, description, contentStatus, status, priority, dueDate, deliverables, clientFeedback, order, createdAt, updatedAt, completedAt, actions }) => ({ id, orgId, offerRecordId, offerCode, axisKey, title, description, contentStatus, status, priority, dueDate, deliverables, documents: [], clientFeedback, order, createdAt, updatedAt, completedAt, ...(actions ? { actions } : {}) })
+
 function missionAllowedByAcceptedOffer(mission) {
   const offer = activeOfferForOrg(mission.orgId)
   if (!offer || mission.offerRecordId !== offer.id) return false
-  const allowedKeys = new Set(missionAxesForOffer(offer.offerCode).map((axis) => axis.key))
-  return Boolean(mission.axisKey && allowedKeys.has(mission.axisKey))
+  return Boolean(mission.axisKey) && !mission.outOfPlan
 }
 
 /* ------------------------------------------------------------------ */
@@ -923,7 +895,7 @@ function diagnosticRequired(user) {
   const org = db.orgs.find((item) => item.id === user.orgIds?.[0])
   return Boolean(org?.journey) && !journey.accessOf(org).diagnosticCompleted
 }
-const SALES_ALLOWED_API = [/^\/api\/journey\//, /^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/, /^\/api\/my-tasks(\/|$)/]
+const SALES_ALLOWED_API = [/^\/api\/journey\//, /^\/api\/crm\/field\//, /^\/api\/notifications(\/|$)/, /^\/api\/my-tasks(\/|$)/, /^\/api\/delivery\//]
 
 /** Présentation commerciale : réservée aux administrateurs. Aucun autre rôle ni aucune permission n'y donne accès. */
 function canAccessSalesPresentation(user) {
@@ -937,7 +909,7 @@ function allowedText(value, maximum, field) {
 
 
 function orgForUser(user) {
-  if (!user || ['admin', 'concierge', 'prestataire', 'sales', 'agent', 'crm', 'staff'].includes(user.role)) return null
+  if (!user || ['admin', 'concierge', 'prestataire', 'sales', 'agent', 'crm', 'staff'].includes(user.role) || POLE_ROLES.has(user.role)) return null
   return db.orgs.find((org) => Array.isArray(user.orgIds) && user.orgIds.includes(org.id)) || null
 }
 
@@ -1261,6 +1233,11 @@ const studio = createStudio({
 })
 const magnific = createMagnific({ db, saveDb, json, readBody, audit, access: projectAccess, storage: projectStorage, persistNow: async () => { if (serverless) await commitRemote(); else await remoteSaveQueue } })
 
+const delivery = createDelivery({
+  db, saveDb, json, readBody, audit, pushNotification, createInvitation, sendInvitationEmail, storage: projectStorage, serverless, normalizeOfferCode,
+  ready: () => !Object.values(DELIVERY_TABLES).some((table) => missingTables.has(table)), viewerOf: (...a) => journey.viewerOf(...a), accessOf: (...a) => journey.accessOf(...a), publishedDiagnostic: latestPublishedDiagnosticForOrg,
+})
+
 const failures = new Map()
 function loginThrottled(key) {
   const now = Date.now()
@@ -1294,6 +1271,7 @@ function prepareDb() {
   for (const reg of db.registrations) { reg.status = mapLegacyRegistrationStatus(reg.status); if (!Array.isArray(reg.events)) reg.events = []; reg.conciergeId ??= null; reg.appointmentStatus ??= 'demande' }
   for (const offer of db.offers) offer.status = normalizeOfferStatus(offer.status) || 'draft'
   for (const mission of db.missions) mission.status = normalizeMissionStatus(mission.status) || 'a_faire'
+  prepareDelivery(db)
   for (const need of db.needs) {
     if (normalizeNeedStatus(need.status) === 'en_attente_client' && transmittedProposalsFor(need.id).length === 0) {
       need.status = 'en_recherche'
@@ -1569,12 +1547,14 @@ async function routeRequest(req, res) {
     res.setHeader('set-cookie', cookie(issueSession(user), SESSION_TTL_SECONDS))
     // Un compte commercial n'accède qu'à la présentation : tout le reste est refusé côté serveur.
     // Studio et sites web : ouverts ici, puis filtrés rôle par rôle dans leurs propres modules.
-    const isOrgApi = url.pathname.startsWith('/api/org/') || (user.role === 'crm' && url.pathname.startsWith('/api/journey/')) || url.pathname.startsWith('/api/notifications') || /^\/api\/my-tasks(\/|$)/.test(url.pathname) || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
+    const isOrgApi = url.pathname.startsWith('/api/org/') || (user.role === 'crm' && /^\/api\/(journey|delivery)\//.test(url.pathname)) || url.pathname.startsWith('/api/notifications') || /^\/api\/my-tasks(\/|$)/.test(url.pathname) || /^\/api\/(websites|studio)(\/|$)/.test(url.pathname)
     if (user.role === SALES_ROLE && !SALES_ALLOWED_API.some((pattern) => pattern.test(url.pathname))) return json(res, 403, { error: 'accès réservé à l’espace commercial' }, cors)
     // Un agent CRM n'accède qu'aux routes du CRM, filtrées par ses permissions et son périmètre.
     // Agent CRM (rôle « crm ») : uniquement les routes du CRM, filtrées par ses permissions et son périmètre.
     if (user.role === 'crm' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé au CRM' }, cors)
     if (user.role === 'staff' && !isOrgApi && !url.pathname.startsWith('/api/crm/')) return json(res, 403, { error: 'accès réservé à votre espace' }, cors)
+    // Responsables de pôle et experts : leurs missions et leurs notifications, rien d'autre.
+    if (POLE_ROLES.has(user.role) && !/^\/api\/(delivery|notifications)(\/|$)/.test(url.pathname)) return json(res, 403, { error: 'accès réservé à votre pôle' }, cors)
     if (diagnosticRequired(user) && !BEFORE_DIAGNOSTIC_API.test(url.pathname)) return json(res, 403, { error: 'terminez d’abord votre diagnostic 360°', code: 'DIAGNOSTIC_REQUIRED' }, cors)
     if (await websites.handle(req, res, url, user, cors)) return
     if (await studio.handle(req, res, url, user, cors)) return
@@ -1584,6 +1564,7 @@ async function routeRequest(req, res) {
     if (await teamTasks.handle(req, res, url, user, cors)) return
     if (await crm.handle(req, res, url, user, cors)) return
     if (await journey.handle(req, res, url, user, cors)) return
+    if (await delivery.handle(req, res, url, user, cors)) return
 
     if (req.method === 'GET' && url.pathname === '/api/sales/presentation') {
       if (!canAccessSalesPresentation(user)) return json(res, 403, { error: 'présentation commerciale réservée aux administrateurs' }, cors)
@@ -1597,6 +1578,7 @@ async function routeRequest(req, res) {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/notifications') {
+      delivery.sweepDeadlines()
       const rows = db.notifications.filter((n) => n.userId === user.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
       return json(res, 200, rows, cors)
     }
@@ -2830,28 +2812,8 @@ async function routeRequest(req, res) {
       return json(res, 200, { current: normalizedOfferRecord(activeOfferForOrg(org.id)) }, cors)
     }
 
-    const missionValidationRoute = url.pathname.match(/^\/api\/missions\/([^/]+)\/validation$/)
-    if (missionValidationRoute && req.method === 'PATCH') {
-      const mission = db.missions.find((item) => item.id === missionValidationRoute[1])
-      if (!mission) return json(res, 404, { error: 'mission introuvable' }, cors)
-      if (!canClientValidate(user, mission.orgId)) return json(res, 403, { error: 'validation réservée au client de l’entreprise' }, cors)
-      if (!missionAllowedByAcceptedOffer(mission)) return json(res, 403, { error: 'mission hors de l’offre active' }, cors)
-      if (normalizeMissionStatus(mission.status) !== 'a_valider_client') return json(res, 409, { error: 'la mission n’est pas en attente de validation client' }, cors)
-      const body = await readBody(req)
-      if (!['validate', 'correction'].includes(body.action)) return json(res, 400, { error: 'action doit être validate ou correction' }, cors)
-      const feedback = typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 2000) : ''
-      if (body.action === 'correction' && !feedback) return json(res, 400, { error: 'le motif de correction est requis' }, cors)
-      const now = new Date().toISOString()
-      mission.status = body.action === 'validate' ? 'validee_client' : 'en_cours'
-      mission.clientFeedback = feedback || null
-      mission.clientValidatedAt = body.action === 'validate' ? now : null
-      mission.clientValidatedBy = body.action === 'validate' ? user.id : null
-      mission.correctionRequestedAt = body.action === 'correction' ? now : null
-      mission.correctionRequestedBy = body.action === 'correction' ? user.id : null
-      mission.updatedAt = now
-      saveDb(db); audit('mission.client.validation', { by: user.id, org: mission.orgId, id: mission.id, action: body.action, feedback: feedback || null })
-      return json(res, 200, mission, cors)
-    }
+    // L'avancement et la validation passent par le circuit complet (/api/delivery/missions) : ces anciennes écritures le contourneraient.
+    if (req.method === 'PATCH' && /^\/api\/missions\/[^/]+(\/validation)?$/.test(url.pathname)) return json(res, 410, { error: 'les missions se gèrent depuis leur fiche', code: 'MISSION_WORKFLOW' }, cors)
 
     const missionRoute = url.pathname.match(/^\/api\/missions\/([^/]+)$/)
 
@@ -2866,7 +2828,7 @@ async function routeRequest(req, res) {
       const missions = missionsForAcceptedOffer(offer)
       if (db.missions.length !== countBefore) saveDb(db)
       audit('mission.read.list', { by: user.id, org: org.id, count: missions.length, scope: 'client' })
-      return json(res, 200, { offer: normalizedOfferRecord(offer), missions }, cors)
+      return json(res, 200, { offer: normalizedOfferRecord(offer), missions: missions.map(clientMission) }, cors)
     }
 
     if (missionRoute && req.method === 'GET') {
@@ -2880,7 +2842,7 @@ async function routeRequest(req, res) {
         const countBefore = db.missions.length
         const axis = missionsForAcceptedOffer(activeOfferForOrg(org.id)).find((item) => item.id === mission.id) || mission
         if (db.missions.length !== countBefore) saveDb(db)
-        return json(res, 200, axis, cors)
+        return json(res, 200, clientMission(axis), cors)
       }
       if (OPERATIONS_ROLES.has(user.role)) {
         if (!canManageOrg(user, mission.orgId)) return json(res, 403, { error: 'mission hors de votre périmètre' }, cors)
@@ -2893,47 +2855,6 @@ async function routeRequest(req, res) {
         return json(res, 200, { ...axis, orgName: org?.name || '' }, cors)
       }
       return json(res, 403, { error: 'rôle non autorisé' }, cors)
-    }
-
-    if (missionRoute && req.method === 'PATCH') {
-      const mission = db.missions.find((item) => item.id === missionRoute[1])
-      if (!mission) return json(res, 404, { error: 'mission introuvable' }, cors)
-      const body = await readBody(req)
-      const now = new Date().toISOString()
-      const str = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
-      if (CLIENT_ROLES.has(user.role)) {
-        const org = orgForUser(user)
-        if (!org || mission.orgId !== org.id) return json(res, 403, { error: 'mission hors de votre périmètre' }, cors)
-        if (!activeOfferForOrg(org.id)) return json(res, 403, { error: 'Une offre d’accompagnement doit être acceptée avant d’accéder aux missions.', code: 'OFFER_REQUIRED' }, cors)
-        if (!missionAllowedByAcceptedOffer(mission)) return json(res, 403, { error: 'Cet axe n’est pas inclus dans votre offre acceptée.', code: 'AXIS_NOT_INCLUDED' }, cors)
-        if (body.clientFeedback !== undefined) mission.clientFeedback = str(body.clientFeedback, 2000) || null
-        if (body.instructionsResponse !== undefined) mission.instructionsResponse = str(body.instructionsResponse, 4000) || null
-        mission.updatedAt = now
-        saveDb(db)
-        audit('mission.update', { by: user.id, org: mission.orgId, id: mission.id, scope: 'client' })
-        return json(res, 200, mission, cors)
-      }
-      if (!OPERATIONS_ROLES.has(user.role)) return json(res, 403, { error: 'rôle non autorisé' }, cors)
-      if (!canManageOrg(user, mission.orgId)) return json(res, 403, { error: 'mission hors de votre périmètre' }, cors)
-      if (!missionAllowedByAcceptedOffer(mission)) return json(res, 403, { error: 'axe hors de l’offre acceptée', code: 'AXIS_NOT_INCLUDED' }, cors)
-      if (body.title !== undefined) mission.title = str(body.title, 200) || mission.title
-      if (body.description !== undefined) mission.description = str(body.description, 2000)
-      if (body.instructions !== undefined) mission.instructions = str(body.instructions, 4000)
-      if (body.priority !== undefined && ['faible', 'normale', 'haute'].includes(body.priority)) mission.priority = body.priority
-      if (body.dueDate !== undefined) mission.dueDate = body.dueDate ? str(body.dueDate, 40) : null
-      if (body.assignedConciergeId !== undefined) mission.assignedConciergeId = body.assignedConciergeId || null
-      if (Array.isArray(body.deliverables)) mission.deliverables = body.deliverables.slice(0, 50).map((item) => str(item, 240)).filter(Boolean)
-      if (body.status !== undefined) {
-        const targetStatus = normalizeMissionStatus(body.status)
-        if (!STAFF_MISSION_STATUSES.has(targetStatus)) return json(res, 403, { error: 'la validation client ne peut pas être effectuée par le personnel' }, cors)
-        if (targetStatus === 'terminee' && normalizeMissionStatus(mission.status) !== 'validee_client') return json(res, 409, { error: 'la mission doit d’abord être validée par le client' }, cors)
-        mission.status = targetStatus
-        mission.completedAt = targetStatus === 'terminee' ? (mission.completedAt || now) : null
-      }
-      mission.updatedAt = now
-      saveDb(db)
-      audit('mission.update', { by: user.id, org: mission.orgId, id: mission.id, scope: user.role })
-      return json(res, 200, mission, cors)
     }
 
     if (req.method === 'GET' && url.pathname === '/api/account-manager/missions') {
@@ -2955,6 +2876,8 @@ async function routeRequest(req, res) {
         const offer = activeOfferForOrg(org.id)
         return offer ? missionsForAcceptedOffer(offer).map((mission) => ({ ...mission, orgName: org.name || '' })) : []
       })
+      // Les missions personnalisées ne dépendent d'aucune offre.
+      for (const mission of db.missions) if (mission.source === 'CUSTOM') rows.push({ ...mission, orgName: db.orgs.find((o) => o.id === mission.orgId)?.name || '' })
       if (db.missions.length !== countBefore) saveDb(db)
       return json(res, 200, rows, cors)
     }
