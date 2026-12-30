@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ListTodo, Plus } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
 import { EmptyBox, Panel } from '@/components/admin-kit'
-import { Badge, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui'
+import { Badge, Button, Checkbox, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { dayShort, localDay } from '@/features/journey/core'
 import { Bar, DateField, Picks, Problem, Prose, ReasonModal } from './bits'
 import { PRIORITY, TASK_TONE, hours, type Act, type MissionFile, type Priority, type Task } from './core'
@@ -11,9 +11,9 @@ import { PRIORITY, TASK_TONE, hours, type Act, type MissionFile, type Priority, 
 export function Tasks({ m, act, busy, error }: { m: MissionFile; act: Act; busy: boolean; error: string }) {
   const [edit, setEdit] = useState<{ task?: Task; parentId?: string } | null>(null), live = m.taskRows.filter((t) => t.status !== 'annulee'), roots = live.filter((t) => !live.some((p) => p.id === t.parentId))
   return (
-    <Panel title="Tâches" description={live.length ? `${live.filter((t) => t.status === 'validee').length} validées sur ${live.length}` : undefined} action={<span className="flex flex-wrap gap-2">{m.can.plan ? <Button size="sm" variant="outline" disabled={busy || !live.length} onClick={() => void act('plan')}>Valider le plan</Button> : null}{m.can.tasks ? <Button size="sm" onClick={() => setEdit({})}><Plus size={14} />Ajouter une tâche</Button> : null}</span>}>
+    <Panel title="Tâches" description={live.length ? `${live.filter((t) => t.status === 'validee').length} terminées sur ${live.length}` : undefined} action={<span className="flex flex-wrap gap-2">{m.can.tasks ? <Button size="sm" onClick={() => setEdit({})}><Plus size={14} />Ajouter une tâche</Button> : null}</span>}>
       {live.length ? <ul className="divide-y divide-ink-100">{roots.map((t) => <li key={t.id}><TaskLine t={t} m={m} act={act} busy={busy} onEdit={() => setEdit({ task: t })} onChild={() => setEdit({ parentId: t.id })} />{live.filter((c) => c.parentId === t.id).map((c) => <div key={c.id} className="border-t border-ink-100 pl-6"><TaskLine t={c} m={m} act={act} busy={busy} onEdit={() => setEdit({ task: c })} /></div>)}</li>)}</ul>
-        : <EmptyBox icon={<ListTodo size={20} />} title="Aucune tâche" text={m.can.tasks ? 'Découpez la mission en tâches, puis confiez-les aux experts de l’équipe.' : 'Le responsable du pôle prépare le plan de travail.'} />}
+        : <EmptyBox icon={<ListTodo size={20} />} title="Aucune tâche" text={m.can.tasks ? 'Découpez la mission en tâches, puis confiez-les aux experts de l’équipe.' : 'Les tâches arrivent quand la mission démarre.'} />}
       {edit ? <TaskForm m={m} task={edit.task} parentId={edit.parentId} act={act} busy={busy} error={error} onClose={() => setEdit(null)} /> : null}
     </Panel>
   )
@@ -30,7 +30,7 @@ function TaskLine({ t, m, act, busy, onEdit, onChild }: { t: Task; m: MissionFil
         <span><Bar value={t.progress} /><span className="text-xs text-ink-500">{[t.dueDate ? dayShort(t.dueDate) : 'Sans échéance', t.estimateHours ? `${hours(t.loggedHours)} sur ${hours(t.estimateHours)}` : t.loggedHours ? hours(t.loggedHours) : ''].filter(Boolean).join(' · ')}</span></span>
         <span className="flex flex-wrap gap-1.5 lg:justify-end">
           {mine && ['a_faire', 'corrections'].includes(t.status) ? <Button size="sm" disabled={busy || t.waitingFor.length > 0} onClick={() => void go('start')}>{t.status === 'corrections' ? 'Reprendre' : 'Démarrer'}</Button> : null}
-          {mine && t.status === 'en_cours' ? <Button size="sm" disabled={busy} onClick={() => setAsk('submit')}>Soumettre</Button> : null}
+          {mine && t.status === 'en_cours' ? <Button size="sm" disabled={busy} onClick={() => (t.needsReview ? setAsk('submit') : void go('submit'))}>{t.needsReview ? 'Soumettre' : 'Terminer'}</Button> : null}
           {lead && t.status === 'a_valider' ? <><Button size="sm" variant="outline" disabled={busy} onClick={() => setAsk('corrections')}>Corrections</Button><Button size="sm" disabled={busy} onClick={() => void go('review', { decision: 'approve' })}>Valider</Button></> : null}
           {(mine || lead) && t.status === 'bloquee' ? <Button size="sm" disabled={busy} onClick={() => void go('unblock')}>Débloquer</Button> : null}
           {(mine || lead) && ['a_faire', 'en_cours', 'corrections'].includes(t.status) ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('block')}>Bloquer</Button> : null}
@@ -55,16 +55,20 @@ function TaskLine({ t, m, act, busy, onEdit, onChild }: { t: Task; m: MissionFil
 }
 function TaskForm({ m, task: t, parentId, act, busy, error, onClose }: { m: MissionFile; task?: Task; parentId?: string; act: Act; busy: boolean; error: string; onClose: () => void }) {
   const own = m.viewer === 'partner' ? m.poles.filter((p) => m.ownPoleIds.includes(p.id)) : m.poles
-  const [f, setF] = useState({ title: t?.title ?? '', description: t?.description ?? '', instructions: t?.instructions ?? '', criteria: t?.criteria ?? '', poleId: t?.poleId ?? own[0]?.id ?? m.poleId ?? '', assigneeIds: t?.assigneeIds ?? [], startDate: t?.startDate ?? '', dueDate: t?.dueDate ?? '', estimateHours: t?.estimateHours ? String(t.estimateHours) : '', weight: String(t?.weight ?? 1), priority: t?.priority ?? 'normale' as Priority, dependsOn: t?.dependsOn ?? [] })
-  const [failed, setFailed] = useState(false), set = (patch: Partial<typeof f>) => setF((v) => ({ ...v, ...patch })), others = m.taskRows.filter((x) => x.id !== t?.id && x.status !== 'annulee')
+  const [f, setF] = useState({ title: t?.title ?? '', description: t?.description ?? '', instructions: t?.instructions ?? '', criteria: t?.criteria ?? '', poleId: t?.poleId ?? own[0]?.id ?? m.poleId ?? '', assigneeIds: t?.assigneeIds ?? (m.team.length === 1 ? [m.team[0].id] : []), startDate: t?.startDate ?? '', dueDate: t ? t.dueDate ?? '' : m.dueDate && m.dueDate >= localDay() ? m.dueDate : '', estimateHours: t?.estimateHours ? String(t.estimateHours) : '', weight: String(t?.weight ?? 1), priority: t?.priority ?? 'normale' as Priority, dependsOn: t?.dependsOn ?? [], needsReview: t?.needsReview ?? false })
+  const [failed, setFailed] = useState(false), [more, setMore] = useState(false), set = (patch: Partial<typeof f>) => setF((v) => ({ ...v, ...patch })), others = m.taskRows.filter((x) => x.id !== t?.id && x.status !== 'annulee')
   return (
     <Modal open size="lg" onClose={onClose} title={t ? 'Modifier la tâche' : parentId ? 'Nouvelle sous-tâche' : 'Nouvelle tâche'}>
       <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); const body = { ...f, startDate: f.startDate || null, dueDate: f.dueDate || null, estimateHours: f.estimateHours ? Number(f.estimateHours) : null, weight: Number(f.weight) || 1, ...(parentId ? { parentId } : {}) }; const ok = await act(t ? `tasks/${t.id}` : 'tasks', body, t ? 'PATCH' : 'POST'); setFailed(!ok); if (ok) onClose() }}>
         <Field label="Titre" required><Input required value={f.title} onChange={(e) => set({ title: e.target.value })} /></Field>
         <Picks label="Confier à" options={m.team.map((u) => ({ value: u.id, label: u.name }))} value={f.assigneeIds} onChange={(assigneeIds) => set({ assigneeIds })} />
-        <div className="grid gap-4 sm:grid-cols-3"><Field label="Pôle"><Select value={f.poleId} onChange={(e) => set({ poleId: e.target.value })}>{own.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field><DateField label="Début" value={f.startDate} onChange={(startDate) => set({ startDate })} /><DateField label="Échéance" value={f.dueDate} min={t ? undefined : localDay()} onChange={(dueDate) => set({ dueDate })} /><Field label="Heures estimées"><Input type="number" min={0} step={0.5} value={f.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} /></Field><Field label="Poids"><Input type="number" min={0.1} step={0.1} value={f.weight} onChange={(e) => set({ weight: e.target.value })} /></Field><Field label="Priorité"><Select value={f.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
-        {others.length ? <Picks label="Attend la fin de" options={others.map((x) => ({ value: x.id, label: x.title }))} value={f.dependsOn} onChange={(dependsOn) => set({ dependsOn })} /> : null}
-        <Field label="Consignes"><Textarea rows={3} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} /></Field><Field label="Critères d’acceptation"><Textarea rows={2} value={f.criteria} onChange={(e) => set({ criteria: e.target.value })} /></Field><Field label="Description"><Textarea rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+        <DateField label="Échéance" value={f.dueDate} min={t ? undefined : localDay()} onChange={(dueDate) => set({ dueDate })} />
+        {more ? <>
+          <div className="grid gap-4 sm:grid-cols-3">{own.length > 1 ? <Field label="Pôle"><Select value={f.poleId} onChange={(e) => set({ poleId: e.target.value })}>{own.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field> : null}<DateField label="Début" value={f.startDate} onChange={(startDate) => set({ startDate })} /><Field label="Heures estimées"><Input type="number" min={0} step={0.5} value={f.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} /></Field><Field label="Poids"><Input type="number" min={0.1} step={0.1} value={f.weight} onChange={(e) => set({ weight: e.target.value })} /></Field><Field label="Priorité"><Select value={f.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
+          {others.length ? <Picks label="Attend la fin de" options={others.map((x) => ({ value: x.id, label: x.title }))} value={f.dependsOn} onChange={(dependsOn) => set({ dependsOn })} /> : null}
+          <Field label="Consignes"><Textarea rows={3} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} /></Field><Field label="Critères d’acceptation"><Textarea rows={2} value={f.criteria} onChange={(e) => set({ criteria: e.target.value })} /></Field><Field label="Description"><Textarea rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+          <Checkbox label="Le responsable valide cette tâche" checked={f.needsReview} onChange={(e) => set({ needsReview: e.target.checked })} />
+        </> : <button type="button" className="text-sm font-semibold text-brand-700" aria-expanded={false} onClick={() => setMore(true)}>Plus d’options</button>}
         {failed ? <Problem text={error} /> : null}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Annuler</Button><Button type="submit" disabled={busy}>Enregistrer</Button></div>
       </form>

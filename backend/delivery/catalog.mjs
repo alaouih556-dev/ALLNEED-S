@@ -1,4 +1,5 @@
 /* Pôles d'expertise : contenu de départ, entièrement modifiable ensuite depuis l'application. */
+import { CLOSED, PREPARATION } from './states.mjs'
 
 /** Tables Supabase du module (voir database/migrations/2026-12-26-01-poles-missions.sql). */
 export const DELIVERY_TABLES = {
@@ -59,6 +60,22 @@ export const DEFAULT_POLES = [
 /** Les cinq axes déjà vendus dans les offres : chacun devient un modèle de mission rattaché à son pôle. */
 export const AXIS_POLE = { commercial: 'pole-commercial', marketing: 'pole-marketing', rh: 'pole-rh', juridique: 'pole-operations', financement: 'pole-financement' }
 
+/** Pôles créatifs : le client y choisit d'abord entre deux propositions. Ailleurs, l'expert remet directement les livrables. */
+const CREATIVE_POLES = new Set(['pole-marketing'])
+export const isCreative = (poleId) => CREATIVE_POLES.has(poleId)
+/** Fixe le parcours d'une mission : avec choix A/B, ou livrables directs. */
+export function setChoice(m, needsChoice) { m.needsChoice = Boolean(needsChoice); m.phase = m.needsChoice ? 'propositions' : 'final' }
+
+/** Tâches de départ, tirées des services de chaque pôle. À relire par la direction : « contentStatus » reste « a_valider ». */
+const DEFAULT_TASKS = {
+  commercial: ['Réaliser l’audit commercial', 'Définir les objectifs commerciaux et les KPI', 'Élaborer la stratégie commerciale', 'Structurer les processus de prospection'],
+  marketing: ['Réaliser l’audit marketing', 'Définir le positionnement et les cibles', 'Préparer le plan de communication', 'Créer les supports de communication'],
+  rh: ['Réaliser l’audit RH et organisationnel', 'Créer l’organigramme', 'Rédiger les fiches de poste', 'Structurer les procédures de travail'],
+  juridique: ['Analyser les charges et les coûts', 'Identifier les dépenses inutiles', 'Formaliser les procédures internes', 'Rédiger le plan d’amélioration'],
+  financement: ['Identifier les programmes de financement', 'Évaluer l’éligibilité de l’entreprise', 'Élaborer le plan de financement', 'Préparer le dossier de candidature'],
+}
+const defaultTasks = (axisKey) => (DEFAULT_TASKS[axisKey] || []).map((title) => ({ title, description: '', poleId: AXIS_POLE[axisKey], estimateHours: null, weight: 1, dependsOn: [] }))
+
 const DEFAULT_TEMPLATES = [
   ['commercial', 'Commercial & force de vente', 'Structurer la démarche commerciale et renforcer la performance de vente.', ['BASIQUE', 'PRO', 'PERFORMANCE']],
   ['marketing', 'Visibilité, marketing & communication', 'Développer la visibilité et coordonner les actions marketing et de communication.', ['BASIQUE', 'PRO', 'PERFORMANCE']],
@@ -67,7 +84,7 @@ const DEFAULT_TEMPLATES = [
   ['financement', 'Accompagnement & programmes de financement', 'Identifier et piloter les accompagnements et financements adaptés.', ['PERFORMANCE']],
 ].map(([axisKey, title, description, offerCodes], order) => ({
   id: `tpl-${axisKey}`, axisKey, title, description, offerCodes, poleId: AXIS_POLE[axisKey], objectives: '', expertise: [], deliverables: [], durationDays: null, priority: 'normale',
-  validation: '', tasks: [], weight: 1, finalizationRequired: true, order, active: true, contentStatus: 'a_valider',
+  validation: '', tasks: defaultTasks(axisKey), weight: 1, needsChoice: isCreative(AXIS_POLE[axisKey]), finalizationRequired: true, order, active: true, contentStatus: 'a_valider',
 }))
 
 /** Départ d'une base neuve et reprise des missions créées avant ce module. Sans effet la fois suivante. */
@@ -76,6 +93,11 @@ export function prepareDelivery(db) {
   const missing = (rows, defaults) => structuredClone(defaults).filter((x) => !rows.some((row) => row.id === x.id))
   db.poles.push(...missing(db.poles, DEFAULT_POLES.map((pole, order) => ({ ...pole, order, managerId: null, active: true, history: [] }))))
   db.missionTemplates.push(...missing(db.missionTemplates, DEFAULT_TEMPLATES))
+  for (const t of db.missionTemplates) {
+    t.needsChoice ??= isCreative(t.poleId)
+    // Un modèle jamais relu et sans tâche reçoit les tâches de départ ; un modèle enregistré par la direction ne bouge plus.
+    if (t.contentStatus === 'a_valider' && !t.tasks?.length && t.id === `tpl-${t.axisKey}`) t.tasks = defaultTasks(t.axisKey).map((x) => ({ ...x, poleId: t.poleId }))
+  }
   for (const m of db.missions) {
     if (m.state || m.outOfPlan || !m.axisKey) continue
     // Un ancien axe jamais compris dans l'offre reste enregistré mais n'est pas une mission du client.
@@ -88,5 +110,11 @@ export function prepareDelivery(db) {
       objectives: m.objectives || '', weight: m.weight || 1, finalizationRequired: true, phase: 'propositions',
       state: done ? 'terminee' : 'a_planifier', status: done ? 'terminee' : 'a_faire', completedAt: done ? m.completedAt || m.clientValidatedAt || m.updatedAt || null : null, legacy: true,
     })
+  }
+  // Missions d'avant le parcours court : celles qui ont déjà des propositions gardent le choix A/B, les autres suivent leur modèle.
+  for (const m of db.missions) {
+    if (!m.state || m.needsChoice !== undefined || PREPARATION.has(m.state) || !m.poleId) continue
+    if (CLOSED.has(m.state) || m.phase === 'final' || db.missionProposals.some((p) => p.missionId === m.id)) m.needsChoice = true
+    else setChoice(m, db.missionTemplates.find((t) => t.id === m.templateId)?.needsChoice ?? isCreative(m.poleId))
   }
 }

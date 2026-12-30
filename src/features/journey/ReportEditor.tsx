@@ -13,7 +13,7 @@ const payload = (r: Report) => ({ summary: r.overall.summary, strengths: r.stren
 /** Relecture du rapport par le commercial. Les scores viennent des réponses et ne se modifient pas. */
 export function ReportEditor({ file, onChange }: FileProps) {
   const action = useFileAction({ file, onChange })
-  const [report, setReport] = useState<Report>(() => structuredClone(file.report!))
+  const [report, setReport] = useState<Report>(() => structuredClone(file.report as Report))
   const [preview, setPreview] = useState(false), [confirm, setConfirm] = useState(false), [dirty, setDirty] = useState(false)
   useUnsavedWarning(dirty)
   const patch = (value: Partial<Report>) => { setReport((r) => ({ ...r, ...value })); setDirty(true) }

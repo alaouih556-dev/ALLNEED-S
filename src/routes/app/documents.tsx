@@ -6,6 +6,8 @@ import { Alert, Card } from '@/components/ui'
 import { JourneyProgress } from '@/components/JourneyProgress'
 import { DocumentsChecklist } from '@/features/parcours/DocumentsChecklist'
 import { ConciergeRequest } from '@/features/parcours/ConciergeRequest'
+import { useAuth } from '@/features/auth/AuthContext'
+import { getSector } from '@/lib/sectors'
 import { useOrgContext } from '@/features/parcours/useOrgContext'
 import { useParcours, parcoursCurrentStep } from '@/lib/parcours'
 import { useDiagnosticRecord } from '@/features/parcours/useDiagnosticRecord'
@@ -20,6 +22,7 @@ export const Route = createFileRoute('/app/documents')({
 function DocumentsPage() {
   const { state, orgId: fallbackOrgId } = useDemo()
   const { orgId, orgName, email, sector } = useOrgContext()
+  const knownSector = Boolean(getSector(useAuth().user?.organization?.sector))
   const effectiveOrgId = orgId || fallbackOrgId
   const { parcours, patch } = useParcours(effectiveOrgId)
   const { primary, ensure, patchRecord } = useDiagnosticRecord(effectiveOrgId || null)
@@ -115,7 +118,7 @@ function DocumentsPage() {
           alreadyRequested={Boolean(parcours.conciergeRequestedAt || primary?.conciergeRequestedAt)}
           onSubmit={sendConciergeRequest}
         />
-      ) : (
+      ) : knownSector ? null : (
         <Alert tone="info" title="Choisissez votre secteur">
           Sélectionnez d’abord votre secteur depuis le diagnostic pour préparer la demande Account Manager.
         </Alert>

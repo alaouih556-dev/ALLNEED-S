@@ -7,7 +7,7 @@ export interface JourneyAccess { diagnosticCompleted: boolean; report: boolean; 
 export type DiagnosticAnswers = Record<string, { score: number; comment: string; completed: boolean }>
 export interface ClientJourney {
   access: JourneyAccess; lifecycle: Lifecycle | null; meeting: Meeting | null
-  diagnostic: { available: boolean; canAnswer: boolean; status: 'pending' | 'in_progress' | 'completed'; submittedAt: string | null; answers: DiagnosticAnswers; answered: number; total: number }
+  diagnostic: { available: boolean; canAnswer: boolean; status: 'pending' | 'in_progress' | 'completed'; submittedAt: string | null; answers: DiagnosticAnswers; answered: number; total: number; version: number | null; renewed: boolean }
   offer: { code: string; name: string; payment: PaymentState } | null
   subscriptionRequest: { planCode: string; planName: string; status: 'pending_payment' | 'pending_validation'; payment: PaymentState } | null
 }

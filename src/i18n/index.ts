@@ -51,13 +51,25 @@ function loadDict(): Promise<Dict> {
   loading ??= import('./en.json').then((m) => {
     const raw = (m.default ?? m) as { phrases: Record<string, string>; fragments: Record<string, string> }
     dict = {
-      phrases: raw.phrases,
+      phrases: { ...raw.phrases, ...added },
       // les fragments les plus longs d'abord pour éviter les remplacements partiels
       fragments: Object.entries(raw.fragments).sort((a, b) => b[0].length - a[0].length),
     }
     return dict
   })
   return loading
+}
+
+/** Textes traduits par le serveur (questionnaires de diagnostic) : ajoutés au dictionnaire, page retraduite. */
+const added: Record<string, string> = {}
+export function addPhrases(map: Record<string, string> | null | undefined) {
+  const fresh = Object.entries(map ?? {}).filter(([fr, en]) => added[fr] !== en)
+  if (!fresh.length) return
+  Object.assign(added, Object.fromEntries(fresh))
+  if (!dict) return
+  Object.assign(dict.phrases, added)
+  cache.clear()
+  if (lang === 'en') translateTree(document.documentElement)
 }
 
 export async function setLang(next: Lang) {
@@ -125,6 +137,35 @@ function translatePattern(source: string): string | null {
   if (m) {
     const inner = part(m[1])
     if (inner) return `“${inner}”`
+  }
+  m = source.match(/^\((.+)\)(\.?)$/u)
+  if (m) {
+    const inner = part(m[1])
+    if (inner) return `(${inner})${m[2]}`
+  }
+  // Repères du diagnostic : « Question 8 sur 20 », « 7 réponses sur 20 », « 3 des 5 pôles recommandés ».
+  m = source.match(/^(Question|Étape) (\d+) sur (\d+)$/u)
+  if (m) return `${m[1] === 'Étape' ? 'Step' : 'Question'} ${m[2]} of ${m[3]}`
+  m = source.match(/^Réponse (\d+)$/u)
+  if (m) return `Answer ${m[1]}`
+  m = source.match(/^(\d+) réponses sur (\d+)$/u)
+  if (m) return `${m[1]} of ${m[2]} answered`
+  m = source.match(/^(\d+) des (\d+) pôles recommandés$/u)
+  if (m) return `${m[1]} of the ${m[2]} recommended departments`
+  m = source.match(/^Questions notées : (\d+) sur (\d+) par le client(?:, (\d+) sur (\d+) après l’entretien)?\.$/u)
+  if (m) return `Questions scored: ${m[1]} out of ${m[2]} by the client${m[3] ? `, ${m[3]} out of ${m[4]} after the interview` : ''}.`
+  // Liste des questions sur mobile : « 2. Suivi des patients ✓ ».
+  m = source.match(/^(\d+)\. (.+?)( ✓)?$/u)
+  if (m) {
+    const title = lookup(m[2])
+    if (title) return `${m[1]}. ${title}${m[3] ?? ''}`
+  }
+  m = source.match(/^Rapport validé le (.+?)(?: par (.+?))?\. Le client voit exactement ce contenu\.$/u)
+  if (m) return `Report validated on ${enDates(m[1])}${m[2] ? ` by ${m[2]}` : ''}. The client sees exactly this content.`
+  // « créer un site ; former l'équipe. » : chaque action se traduit seule.
+  if (source.includes(' ; ')) {
+    const end = source.endsWith('.') ? '.' : '', parts = source.slice(0, source.length - end.length).split(' ; '), done = parts.map((p) => part(p.trim()))
+    if (done.some(Boolean)) return parts.map((p, i) => done[i] ?? p).join('; ') + end
   }
   m = source.match(/^(\d+) sur (\d+)$/u)
   if (m) return `${m[1]} of ${m[2]}`

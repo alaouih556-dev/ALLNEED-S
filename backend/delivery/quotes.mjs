@@ -1,3 +1,4 @@
+import { isCreative, setChoice } from './catalog.mjs'
 import { PREPARATION } from './states.mjs'
 import { day, fail, list, newId, nowIso, number, round2, text, today } from './context.mjs'
 import { safeUrl } from './files.mjs'
@@ -41,6 +42,7 @@ export function createQuotes(ctx, { saveDb, audit }) {
       state, status: 'a_faire', phase: 'propositions', poleId: null, collaboratingPoleIds: [], team: { expertIds: [], primaryExpertId: null }, assignments: [], priority: 'normale', weight: 1, dueDate: values.request.wishedDate, instructions: '', validation: '',
       deliverables: [], documents: [], clientFeedback: null, finalizationRequired: true, requestedBy: user.id, requestedByName: nameOf(user), createdAt: now, updatedAt: now, stateSince: now, completedAt: null, ...extra,
     }
+    if (m.state === 'a_planifier') setChoice(m, isCreative(m.poleId))
     db.missions.push(m)
     log(m, 'demande', byClient ? 'Demande envoyée' : 'Mission personnalisée créée', user, { client: true })
     if (byClient) notify(managers(orgId), m, 'request', 'Nouvelle demande de mission', `${orgById(orgId)?.name || ''} demande « ${m.title} ».`, { by: user })
@@ -173,11 +175,12 @@ export function createQuotes(ctx, { saveDb, audit }) {
       move(m, 'acompte_confirme', user, '', { client: true }); move(m, 'a_planifier', user)
     }
     if (m.state !== 'a_planifier') return
+    if (m.poleId && m.needsChoice === undefined) setChoice(m, isCreative(m.poleId))
     if (m.team.expertIds.length) {
       move(m, 'experts_affectes', user)
       notify(experts(m), m, 'assigned', 'Nouvelle mission', `« ${m.title} » vous est confiée.`, { important: true, role: 'Expert' })
     }
-    notify(poleLeads(m), m, 'department', 'Mission prête à démarrer', `« ${m.title} » peut commencer.`)
+    notify(poleLeads(m), m, 'department', 'Mission prête à démarrer', `« ${m.title} » : l’acompte est confirmé, vous pouvez la démarrer.`, { important: true, role: 'Responsable de pôle' })
   }
   function requestInfo(user, m, question) {
     if (m.infoRequest?.open) fail(409, 'une demande d’informations est déjà en attente')

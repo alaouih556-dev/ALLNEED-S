@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { FileText, Loader2, Lock } from 'lucide-react'
+import { Download, FileText, Loader2, Lock } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button, Card, EmptyState } from '@/components/ui'
@@ -13,6 +13,8 @@ import { RestitutionStatusTimeline } from '@/features/parcours/DiagnosticTimelin
 import { RestitutionPanel } from '@/features/parcours/RestitutionPanel'
 import { useOrgContext } from '@/features/parcours/useOrgContext'
 import { ReportView } from '@/features/journey/ReportView'
+import { isReportV2 } from '@/features/journey/core'
+import { addPhrases } from '@/i18n'
 import { longDate } from '@/lib/format'
 
 export const Route = createFileRoute('/app/diagnostics')({
@@ -40,7 +42,9 @@ function DiagnosticsPage() {
     setLocalError('')
     getRestitution(primary.id)
       .then((payload) => {
-        if (!cancelled) setRestitution(payload)
+        if (cancelled) return
+        addPhrases(payload.i18n)
+        setRestitution(payload)
       })
       .catch((cause) => {
         if (!cancelled) setLocalError(cause instanceof Error ? cause.message : 'Impossible de charger votre restitution.')
@@ -108,7 +112,10 @@ function DiagnosticsPage() {
         </Card>
       ) : published && restitution?.report ? (
         <div className="space-y-6">
-          <p className="text-sm text-ink-600">{`${restitution.orgName}, rapport validé le ${longDate(restitution.publishedAt!)}`}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-600">{`${restitution.orgName}, rapport validé le ${longDate(restitution.publishedAt!)}`}</p>
+            {isReportV2(restitution.report) ? <a href="/api/journey/me/report/pdf" download><Button variant="outline" size="sm"><Download className="h-4 w-4" />Télécharger le PDF</Button></a> : null}
+          </div>
           <ReportView report={restitution.report} />
           <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-7">
             <p className="min-w-0 flex-1 text-sm text-ink-700">{(restitution.restoredAt ?? primary.restoredAt) ? 'Vous avez confirmé la lecture de votre rapport. Comparez maintenant les offres adaptées.' : 'Confirmez que vous avez lu votre rapport, puis comparez les offres adaptées.'}</p>

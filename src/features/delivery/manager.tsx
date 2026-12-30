@@ -14,9 +14,9 @@ import { GlobalPanel } from './stats'
 type Tab = 'toutes' | 'offres' | 'personnalisees' | 'demandes' | 'devis' | 'paiements' | 'affectations' | 'propositions' | 'validations' | 'terminees' | 'planning' | 'historique'
 const PICK: Partial<Record<Tab, (m: MissionRow) => boolean>> = {
   toutes: (m) => !CLOSED.has(m.state), offres: (m) => m.source === 'OFFER', personnalisees: (m) => m.source === 'CUSTOM', demandes: (m) => ['demande_recue', 'en_etude', 'infos_demandees'].includes(m.state), devis: (m) => Boolean(m.quote), paiements: (m) => Boolean(m.finance),
-  affectations: (m) => m.state === 'a_planifier' || Boolean(m.reassignRequest) || (m.state === 'attente_acompte' && !m.experts.length), propositions: (m) => ['propositions', 'validation_interne', 'corrections_internes', 'attente_publication', 'corrections_client'].includes(m.state), validations: (m) => ['attente_client', 'proposition_selectionnee'].includes(m.state), terminees: (m) => CLOSED.has(m.state),
+  affectations: (m) => ['a_planifier', 'experts_affectes', 'planifiee'].includes(m.state) || Boolean(m.reassignRequest) || (m.state === 'attente_acompte' && !m.experts.length), propositions: (m) => ['validation_interne', 'corrections_internes', 'attente_publication', 'corrections_client'].includes(m.state), validations: (m) => ['attente_client', 'proposition_selectionnee'].includes(m.state), terminees: (m) => CLOSED.has(m.state),
 }
-const LABEL: Record<Tab, string> = { toutes: 'Toutes les missions', offres: 'Incluses dans les offres', personnalisees: 'Personnalisées', demandes: 'Demandes clients', devis: 'Devis', paiements: 'Paiements et acomptes', affectations: 'Affectations', propositions: 'Propositions', validations: 'Validations clients', terminees: 'Terminées', planning: 'Planning', historique: 'Historique' }
+const LABEL: Record<Tab, string> = { toutes: 'Toutes les missions', offres: 'Incluses dans les offres', personnalisees: 'Personnalisées', demandes: 'Demandes clients', devis: 'Devis', paiements: 'Paiements et acomptes', affectations: 'À démarrer', propositions: 'Contrôle et corrections', validations: 'Validations clients', terminees: 'Terminées', planning: 'Planning', historique: 'Historique' }
 
 /** Gestion des missions : un seul écran pour l'administration et l'Account Manager. */
 export function MissionManager() {

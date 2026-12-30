@@ -44,6 +44,7 @@
     "test:site-jobs": "node scripts/test-studio-site-jobs.mjs",
     "diagnostic:questions": "node scripts/generate-diagnostic-questions.mjs",
     "test:delivery": "node scripts/test-delivery.mjs",
+    "test:diagnostic-v2": "node scripts/test-diagnostic-v2.mjs",
     "test:journey": "node scripts/generate-diagnostic-questions.mjs --check && node scripts/test-client-journey.mjs"
   },
   "dependencies": {

@@ -49,7 +49,7 @@ export function PoleMissions() {
 }
 export function PoleTeam() {
   const { data, loading, error, refresh } = useOverview(), [open, setOpen] = useState<Member | null>(null)
-  return <Page title="Mon équipe" description="Vous tenez à jour les disponibilités et les compétences. Les comptes et les affectations reviennent à la direction." loading={loading && !data} error={error}><Panel><MemberList members={data?.team ?? []} onOpen={setOpen} empty="La direction ajoute les experts à votre pôle." /></Panel>{open ? <ProfileForm member={open} options={data?.poles.find((p) => p.id === open.poleId)?.specializations ?? []} onClose={() => setOpen(null)} onDone={refresh} /> : null}</Page>
+  return <Page title="Mon équipe" description="Vous tenez à jour les disponibilités et les compétences. Les comptes sont créés par la direction." loading={loading && !data} error={error}><Panel><MemberList members={data?.team ?? []} onOpen={setOpen} empty="La direction ajoute les experts à votre pôle." /></Panel>{open ? <ProfileForm member={open} options={data?.poles.find((p) => p.id === open.poleId)?.specializations ?? []} onClose={() => setOpen(null)} onDone={refresh} /> : null}</Page>
 }
 function ProfileForm({ member: u, options, onClose, onDone }: { member: Member; options: string[]; onClose: () => void; onDone: () => Promise<void> }) {
   const [f, setF] = useState({ availability: u.availability, availabilityNote: u.availabilityNote, weeklyHours: String(u.weeklyHours), skills: u.skills, specializations: u.specializations }), [busy, setBusy] = useState(false), [error, setError] = useState(''), set = (patch: Partial<typeof f>) => setF((v) => ({ ...v, ...patch }))
@@ -62,7 +62,7 @@ export function PolePlanning() {
 }
 export function PoleTasks() {
   const { data, loading, error } = useApiResource<{ tasks: Task[] }>(`${API}/tasks`), [view, setView] = useState<'ouvertes' | 'retard' | 'validees'>('ouvertes'), all = data?.tasks ?? [], pick = { ouvertes: (t: Task) => t.status !== 'validee', retard: (t: Task) => t.late, validees: (t: Task) => t.status === 'validee' }, rows = all.filter(pick[view])
-  return <Page title="Mes tâches" description="Ouvrez une tâche pour la démarrer, noter votre temps ou la soumettre." loading={loading && !data} error={error}><Panel><div className="border-b border-ink-100 p-4"><Segmented value={view} onChange={setView} options={[{ value: 'ouvertes', label: 'Ouvertes', count: all.filter(pick.ouvertes).length }, { value: 'retard', label: 'En retard', count: all.filter(pick.retard).length }, { value: 'validees', label: 'Validées', count: all.filter(pick.validees).length }]} /></div>{rows.length ? <TaskList tasks={rows} /> : <EmptyBox icon={<ListTodo size={20} />} title="Aucune tâche ici" />}</Panel></Page>
+  return <Page title="Mes tâches" description="Ouvrez une tâche pour la démarrer, noter votre temps ou la terminer." loading={loading && !data} error={error}><Panel><div className="border-b border-ink-100 p-4"><Segmented value={view} onChange={setView} options={[{ value: 'ouvertes', label: 'Ouvertes', count: all.filter(pick.ouvertes).length }, { value: 'retard', label: 'En retard', count: all.filter(pick.retard).length }, { value: 'validees', label: 'Terminées', count: all.filter(pick.validees).length }]} /></div>{rows.length ? <TaskList tasks={rows} /> : <EmptyBox icon={<ListTodo size={20} />} title="Aucune tâche ici" />}</Panel></Page>
 }
 type Work = { proposals: Proposal[]; deliverables: (Deliverable & { missionTitle: string; clientName: string })[] }
 const useWork = () => useApiResource<Work>(`${API}/work`)
@@ -76,7 +76,7 @@ export function PoleDeliverables() {
 }
 export function PoleValidations() {
   const { data, loading, error } = useOverview(), missions = (data?.missions ?? []).filter((m) => m.state === 'validation_interne' && data?.poles.some((p) => p.id === m.poleId)), tasks = (data?.tasks ?? []).filter((t) => t.status === 'a_valider')
-  return <Page title="Validations" description="Votre contrôle qualité passe avant toute publication au client." loading={loading && !data} error={error}><Panel title="Propositions et livrables à contrôler"><Missions rows={missions} empty="Rien à contrôler" /></Panel><Panel title="Tâches à valider">{tasks.length ? <TaskList tasks={tasks} /> : <EmptyBox icon={<CheckCircle2 size={20} />} title="Aucune tâche à valider" />}</Panel></Page>
+  return <Page title="Validations" description="Votre accord publie le travail au client." loading={loading && !data} error={error}><Panel title="Propositions et livrables à contrôler"><Missions rows={missions} empty="Rien à contrôler" /></Panel><Panel title="Tâches à valider">{tasks.length ? <TaskList tasks={tasks} /> : <EmptyBox icon={<CheckCircle2 size={20} />} title="Aucune tâche à valider" />}</Panel></Page>
 }
 export function PolePerformance() {
   const { data, loading, error } = useOverview(), id = data?.poles[0]?.id, detail = useApiResource<import('./core').PoleDetail>(id ? `${API}/poles/${id}` : null)

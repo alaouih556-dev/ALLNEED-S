@@ -31,7 +31,7 @@ import { useOrgContext } from '@/features/parcours/useOrgContext'
 import { MEETING_FORMAT, MEETING_STATUS, dayLong } from '@/features/journey/core'
 import { useJourney } from '@/features/journey/useJourney'
 import { clientModules, type AccessModule } from '@/lib/access'
-import { getSectorLabel, isDiagnosticPending } from '@/lib/sectors'
+import { getSectorLabel } from '@/lib/sectors'
 import { longDate } from '@/lib/format'
 
 export const Route = createFileRoute('/app/')({
@@ -91,7 +91,7 @@ function ClientHome() {
   /** Index de l'étape en cours dans JOURNEY. */
   const stage = offerActive ? 4 : published ? 3 : submitted ? 2 : 1
 
-  const diagnosticPending = isDiagnosticPending(org?.sector)
+  const diagnosticPending = journey?.diagnostic.available === false
   const next = useMemo<{ icon: ReactNode; eyebrow: string; title: string; text: string; meta?: string; cta?: string; to?: string }>(() => {
     if (diagnosticPending) return { icon: <Sparkles size={20} />, eyebrow: 'Questionnaire en préparation', title: 'Votre diagnostic sectoriel arrive bientôt', text: 'Votre Account Manager vous contacte pour préparer votre premier échange.' }
     if (request) return { icon: <Clock3 size={20} />, eyebrow: 'Abonnement choisi', title: `Abonnement ${request.planName} : ${request.status === 'pending_payment' ? 'en attente de paiement' : 'en attente de validation'}`, text: request.status === 'pending_payment' ? 'Réglez votre abonnement auprès de votre Account Manager. Il enregistre le paiement et ouvre votre espace Besoins.' : 'Votre paiement est enregistré. Votre Account Manager valide votre abonnement et ouvre votre espace Besoins.', cta: 'Voir mon abonnement', to: '/app/mon-abonnement-besoins' }

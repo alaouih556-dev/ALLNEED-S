@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/layouts'
 import { Alert, Badge, Button } from '@/components/ui'
 import { EmptyBox, HowItWorks, Initial, LoadingRows, MiniStat, Panel, Rows, SearchBox, Segmented, StatGrid, Toolbar, matches } from '@/components/admin-kit'
 import { useSubmittedDiagnostics, type DiagnosticRecord } from '@/features/parcours/useDiagnosticRecord'
-import { PACKS, type SectorKey } from '@/features/health360/packs'
+import { getSectorLabel } from '@/lib/sectors'
 import { diagnosticStaffStatusLabel } from '@/lib/diagnostic-status'
 import { isSectorActive } from '@/lib/active-sectors'
 import { cn } from '@/lib/utils'
@@ -15,9 +15,6 @@ export const Route = createFileRoute('/admin/diagnostics/reel')({
   head: () => ({ meta: [{ title: 'Diagnostics — ALLNEEDS' }] }),
 })
 
-function sectorKey(sector?: string): SectorKey {
-  return sector === 'sante' || sector === 'enseignement' || sector === 'tourisme' ? sector : 'sante'
-}
 const companyName = (r: DiagnosticRecord) => r.conciergeRequest?.company || r.orgName || r.orgId
 const contactLine = (r: DiagnosticRecord) => [r.conciergeRequest?.contact, r.conciergeRequest?.city, r.conciergeRequest?.phone].filter(Boolean).join(' · ')
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -46,11 +43,11 @@ function AdminRealDiagnostics() {
       <PageHeader
         eyebrow="Clients"
         title="Diagnostics"
-        description="Lisez les diagnostics envoyés par les clients, préparez vos conclusions et publiez la restitution."
+        description="Suivez les diagnostics envoyés par les clients, de leurs réponses au rapport validé."
         actions={<Button variant="outline" size="sm" onClick={() => void refresh()}><RefreshCcw size={14} className={cn(loading && 'animate-spin')} />Actualiser</Button>}
       />
 
-      <HowItWorks steps={['Le client envoie son diagnostic', 'Vous l’analysez', 'Vous publiez la restitution']} />
+      <HowItWorks steps={['Le client envoie son diagnostic', 'Le commercial l’approfondit avec lui', 'Le commercial valide le rapport']} />
 
       <StatGrid>
         <MiniStat icon={<FileSearch size={18} />} tone="amber" label="À analyser" value={toAnalyse.length} active={view === 'a_analyser'} onClick={() => setView('a_analyser')} />
@@ -78,7 +75,7 @@ function AdminRealDiagnostics() {
             const done = record.status === 'restitue'
             return (
               <li key={record.id}>
-                <Link to="/admin/diagnostics/$id" params={{ id: record.id }} className="grid gap-3 px-5 py-4 transition hover:bg-ink-50/70 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                <Link to={(record.fileId ? '/admin/dossiers/$id' : '/admin/diagnostics/$id') as '/admin/diagnostics/$id'} params={{ id: record.fileId ?? record.id }} className="grid gap-3 px-5 py-4 transition hover:bg-ink-50/70 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                   <div className="flex min-w-0 gap-3">
                     <Initial name={companyName(record)} tone={done ? 'emerald' : 'amber'} />
                     <div className="min-w-0">
@@ -88,14 +85,14 @@ function AdminRealDiagnostics() {
                         {done && record.restitutionVisible === false ? <Badge tone="neutral">Masqué au client</Badge> : null}
                       </div>
                       <p className="mt-0.5 truncate text-sm text-ink-600">
-                        {PACKS[sectorKey(record.sector)].label} · {record.format}
+                        {getSectorLabel(record.sector)} · {record.format}
                         {contactLine(record) ? ` · ${contactLine(record)}` : ''}
                       </p>
                       <p className="mt-0.5 text-xs text-ink-400">{done ? `Publié le ${fmt(record.publishedAt)}` : `Envoyé le ${fmt(record.createdAt)}`}</p>
                     </div>
                   </div>
                   <span className={cn('inline-flex items-center gap-1.5 justify-self-start rounded-xl px-3.5 py-2 text-sm font-semibold md:justify-self-end', done ? 'border border-ink-200 bg-white text-ink-800' : 'bg-indigo-600 text-white')}>
-                    {done ? 'Voir' : 'Analyser'}<ArrowRight size={15} />
+                    {done || record.fileId ? 'Voir' : 'Analyser'}<ArrowRight size={15} />
                   </span>
                 </Link>
               </li>

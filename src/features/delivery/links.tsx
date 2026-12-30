@@ -5,7 +5,7 @@ import { EmptyBox, LoadingRows, Panel } from '@/components/admin-kit'
 import { Badge, Button, Field, Modal, Select, Textarea } from '@/components/ui'
 import { useApiResource } from '@/lib/useApiResource'
 import { dayShort, errorText } from '@/features/journey/core'
-import { Bar, MissionItem, Problem, Prose, Timeline } from './bits'
+import { Bar, MissionItem, Problem, Prose, Steps, Timeline } from './bits'
 import { API, call, clientTone, useBase, type ClientMission, type MissionRow, type Pole } from './core'
 import { DeliverableGrid, ProposalView } from './media'
 
@@ -24,12 +24,12 @@ export function OrgMissions({ orgId }: { orgId: string }) {
         <li key={m.id} className="grid gap-x-5 gap-y-2 px-5 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] lg:items-center">
           <div className="min-w-0"><p className="font-semibold text-ink-950">{m.title}</p><p className="text-xs text-ink-500">{[m.offerName ? `Offre ${m.offerName}` : 'Mission personnalisée', ...m.poles].join(' · ')}</p>{m.blocker ? <p className="text-xs text-red-700" data-no-translate>{m.blocker}</p> : null}</div>
           <span className="flex flex-wrap gap-1.5"><Badge tone={clientTone(m.status)}>{m.statusLabel}</Badge>{m.overdue ? <Badge tone="danger">En retard</Badge> : null}{m.satisfaction ? <Badge tone="success">{`${m.satisfaction.score} / 5`}</Badge> : null}</span>
-          <div><Bar value={m.progress} /><p className="text-xs text-ink-500">{m.dueDate ? dayShort(m.dueDate) : 'Sans échéance'}</p></div>
+          <div><Steps compact step={m.step} /><p className="text-xs text-ink-500">{m.dueDate ? dayShort(m.dueDate) : 'Sans échéance'}</p></div>
           {m.viewer === 'crm' ? <Button size="sm" variant="outline" onClick={() => setOpen(m)}>Consulter</Button> : null}
         </li>)))}</ul> : <EmptyBox icon={<Briefcase size={20} />} title="Aucune mission" text="Les missions s’ouvrent à l’activation de l’offre." />}</Panel>
       {open ? <Modal open size="lg" onClose={() => setOpen(null)} title={open.title}><div className="space-y-8">
         <Prose title="Description" children={open.description} />
-        {open.finals?.length ? <section><h3 className="mb-3 font-display text-lg font-bold text-ink-950">Livrables finaux</h3><DeliverableGrid items={open.finals} /></section> : null}
+        {open.finals?.length ? <section><h3 className="mb-3 font-display text-lg font-bold text-ink-950">Livrables</h3><DeliverableGrid items={open.finals} /></section> : null}
         {open.proposals?.map((p) => <ProposalView key={p.id} p={p} />)}
         {open.feedback?.length ? <section><h3 className="mb-2 font-display text-lg font-bold text-ink-950">Retours du client</h3><ul className="space-y-2 text-sm">{open.feedback.map((f) => <li key={f.id} data-no-translate>{f.text}</li>)}</ul></section> : null}
         {open.satisfaction ? <Prose title={`Avis du client : ${open.satisfaction.score} / 5`} children={open.satisfaction.comment || '–'} /> : null}

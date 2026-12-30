@@ -203,6 +203,7 @@ function buildAdminNav(): NavItem[] {
     { group: 'Clients', label: 'Inscriptions', to: '/admin/inscriptions' as any, icon: <ClipboardCheck className="h-4 w-4" /> },
     { group: 'Clients', label: 'Clients & accès', to: '/admin/clients', icon: <Building2 className="h-4 w-4" /> },
     { group: 'Clients', label: 'Diagnostics', to: '/admin/diagnostics/reel' as any, icon: <Gauge className="h-4 w-4" /> },
+    { group: 'Clients', label: 'Questionnaires', to: '/admin/questionnaires' as any, icon: <ClipboardList className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Offres', to: '/admin/offres' as any, icon: <Receipt className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Abonnements Besoins', to: '/admin/abonnements' as any, icon: <RefreshCcw className="h-4 w-4" /> },
     { group: 'Commercial', label: 'Besoins', to: '/admin/besoins', icon: <Inbox className="h-4 w-4" /> },
@@ -411,7 +412,7 @@ export function AppShell({
       <div className="an-shell-main">
         <header className="an-topbar">
           <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={() => setMobileNavOpen(true)} aria-label="Ouvrir le menu" className="an-icon-btn an-mobile-only">
+            <button type="button" onClick={() => setMobileNavOpen(true)} aria-label="Ouvrir le menu" className="an-icon-btn an-mobile-only shrink-0">
               <Menu size={18} />
             </button>
             <div className="min-w-0">

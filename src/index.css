@@ -2896,7 +2896,7 @@ a.cl-space:hover{border-color:color-mix(in srgb,var(--an-accent) 35%,white);tran
   [class*="-panel"]:not([class*="-panel-"]):not(button):not(a),
   [class*="-box"]:not([class*="-box-"]):not(button):not(a):not(input),
   [class*="table-wrap"],
-  details[class]:not(.am-activity-group):not(.am-item-more)
+  details[class]:not(.dg-row):not(.am-activity-group):not(.am-item-more)
 ):not(.an-hero *):not(.an-hero-banner *):not(.an-badge):not([role="dialog"]):not([role="dialog"] *){
   background:linear-gradient(140deg,rgba(255,255,255,.64) 0%,color-mix(in srgb,var(--an-accent) 7%,rgba(255,255,255,.36)) 100%)!important;
   border-color:rgba(255,255,255,.78)!important;

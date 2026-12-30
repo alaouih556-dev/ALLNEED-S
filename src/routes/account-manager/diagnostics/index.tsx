@@ -5,14 +5,10 @@ import { ArrowRight, Check } from 'lucide-react'
 import { LoadingRows } from '@/components/admin-kit'
 import { ConciergeHeading } from '@/features/account-manager/ScopedSection'
 import { useSubmittedDiagnostics } from '@/features/parcours/useDiagnosticRecord'
-import { PACKS, type SectorKey } from '@/features/health360/packs'
+import { getSectorLabel } from '@/lib/sectors'
 import { Alert, Badge } from '@/components/ui'
 
 export const Route = createFileRoute('/account-manager/diagnostics/')({ component: ConciergeDiagnostics })
-
-function sectorKey(sector?: string): SectorKey {
-  return sector === 'sante' || sector === 'enseignement' || sector === 'tourisme' ? sector : 'sante'
-}
 
 function contactLine(record: { conciergeRequest?: { contact?: string; phone?: string; city?: string } | null }) {
   const request = record.conciergeRequest
@@ -42,14 +38,14 @@ function ConciergeDiagnostics() {
       <ConciergeHeading
         eyebrow="Suivi"
         title="Diagnostics"
-        description={loading ? 'Chargement…' : toAnalyse.length ? `${toAnalyse.length} diagnostic${toAnalyse.length > 1 ? 's' : ''} à lire. Ouvrez-le, lisez les réponses, puis publiez le bilan.` : 'Aucun diagnostic à lire. Le client ne voit le bilan que lorsque vous le publiez.'}
+        description={loading ? 'Chargement…' : toAnalyse.length ? `${toAnalyse.length} diagnostic${toAnalyse.length > 1 ? 's' : ''} à lire. Ouvrez-le pour lire les réponses et suivre le rapport.` : 'Aucun diagnostic à lire. Le client ne voit le bilan que lorsque vous le publiez.'}
       />
 
       {error ? <Alert tone="warning" title="Diagnostics indisponibles" className="mb-5">{error} <button type="button" className="am-inline-btn" onClick={() => void refresh()}>Réessayer</button></Alert> : null}
 
       <section className="am-block" aria-labelledby="diag-read">
         <h2 id="diag-read" className="am-title">À lire <span className="am-count">{loading ? '–' : toAnalyse.length}</span></h2>
-        <p className="am-sub">Le client a répondu aux questions. Lisez ses réponses, puis publiez le bilan.</p>
+        <p className="am-sub">Le client a répondu aux questions. Le commercial les approfondit, puis valide le rapport.</p>
         {loading && !records.length ? <LoadingRows /> : null}
         {!loading && !toAnalyse.length ? (
           <div className="am-done">
@@ -60,10 +56,10 @@ function ConciergeDiagnostics() {
         <ul className="am-orgs">
           {toAnalyse.map((record) => (
             <li key={record.id}>
-              <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="am-org am-org-2">
+              <Link to={(record.fileId ? '/account-manager/dossiers/$id' : '/account-manager/diagnostics/$id') as '/account-manager/diagnostics/$id'} params={{ id: record.fileId ?? record.id }} className="am-org am-org-2">
                 <span className="am-org-id">
                   <span className="am-org-name">{companyName(record)}</span>
-                  <span className="am-org-city">{[PACKS[sectorKey(record.sector)].label, contactLine(record), `envoyé le ${frDate(record.createdAt)}`].filter(Boolean).join(', ')}</span>
+                  <span className="am-org-city">{[getSectorLabel(record.sector), contactLine(record), `envoyé le ${frDate(record.createdAt)}`].filter(Boolean).join(', ')}</span>
                 </span>
                 <span className="am-todo-btn">Lire<ArrowRight size={16} /></span>
               </Link>
@@ -79,10 +75,10 @@ function ConciergeDiagnostics() {
         <ul className="am-orgs">
           {published.map((record) => (
             <li key={record.id}>
-              <Link to="/account-manager/diagnostics/$id" params={{ id: record.id }} className="am-org am-org-2">
+              <Link to={(record.fileId ? '/account-manager/dossiers/$id' : '/account-manager/diagnostics/$id') as '/account-manager/diagnostics/$id'} params={{ id: record.fileId ?? record.id }} className="am-org am-org-2">
                 <span className="am-org-id">
                   <span className="am-org-name">{companyName(record)}</span>
-                  <span className="am-org-city">{PACKS[sectorKey(record.sector)].label}{record.publishedAt ? `, publié le ${frDate(record.publishedAt)}` : ''}</span>
+                  <span className="am-org-city">{getSectorLabel(record.sector)}{record.publishedAt ? `, publié le ${frDate(record.publishedAt)}` : ''}</span>
                 </span>
                 <span className="am-org-badges">
                   {record.restitutionVisible === false ? <Badge tone="neutral">Caché au client</Badge> : <Badge tone="success">Visible par le client</Badge>}

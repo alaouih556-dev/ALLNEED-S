@@ -1,4 +1,4 @@
-import { QUESTIONNAIRES } from '../backend/diagnostic-questions.mjs'
+import { BUILT } from '../backend/diagnostic/registry.mjs'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,7 +27,7 @@ try{
  const ownerToken=new URL(x.data.delivery.setupUrl).searchParams.get('token');x=await req('/api/auth/setup-password',{method:'POST',body:{token:ownerToken,password:'OwnerPassword!2026'}});assert(x.r.status===200,'owner password setup')
  x=await req('/api/auth/login',{method:'POST',body:{email:'owner@riad.test',password:'OwnerPassword!2026'}});assert(x.r.status===200,'owner login');const ownerCookie=x.cookie
  x=await req('/api/team/invitations',{method:'POST',cookie:ownerCookie,body:{name:'Trop tôt',email:'tot@riad.test',role:'manager',permissions:[]}});assert(x.r.status===403,'team closed before the initial diagnostic')
- x=await req('/api/journey/me/diagnostic/submit',{method:'POST',cookie:ownerCookie,body:{answers:Object.fromEntries(QUESTIONNAIRES.tourisme.questions.map((q)=>[q.id,{score:3,comment:'',completed:true}]))}});assert(x.r.ok,'initial diagnostic submit')
+ x=await req('/api/journey/me/diagnostic/submit',{method:'POST',cookie:ownerCookie,body:{answers:Object.fromEntries(BUILT.tourisme.map((q)=>[q.key,{choice:3,comment:'',completed:true}]))}});assert(x.r.ok,'initial diagnostic submit')
  x=await req('/api/team/invitations',{method:'POST',cookie:ownerCookie,body:{name:'Manager Test',email:'manager@riad.test',role:'manager',permissions:['actions','missions','team']}});assert(x.r.status===201,'team invitation');const teamToken=new URL(x.data.delivery.setupUrl).searchParams.get('token')
  x=await req('/api/auth/setup-password',{method:'POST',body:{token:teamToken,password:'ManagerPassword!2026'}});assert(x.r.status===200,'team password setup')
  x=await req(`/api/admin/orgs/${orgId}/access`,{method:'PATCH',cookie:adminCookie,body:{modules:{equipe:true}}});assert(x.r.status===200&&x.data.modules.equipe===true,'equipe module enable')

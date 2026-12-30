@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Report } from '@/features/journey/core'
+import type { AnyReport } from '@/features/journey/core'
 import { readParcours, writeParcours, type ParcoursState } from '@/lib/parcours'
 
 export interface ConciergeRequestPayload {
@@ -60,6 +60,8 @@ export interface DiagnosticRecord {
   restitutionVisible?: boolean
   restitutionPublished?: boolean
   orgName?: string
+  /** Dossier client où se traite un diagnostic à 20 questions. */
+  fileId?: string | null
   rendezVousAt?: string | null
   restoredAt?: string | null
   createdBy?: string
@@ -81,7 +83,8 @@ export interface DiagnosticRestitution {
   restoredAt: string | null
   notes: string
   /** Rapport du parcours client ; absent pour les restitutions plus anciennes. */
-  report?: Report | null
+  report?: AnyReport | null
+  i18n?: Record<string, string>
   synthesis: DiagnosticSynthesis
   analysis: Pick<
     DiagnosticAnalysis,

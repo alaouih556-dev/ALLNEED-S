@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeft, CalendarCheck2, Check, Mail, Phone, UsersRound } from 'lucide-react'
+import { ArrowLeft, CalendarCheck2, Check, Download, Mail, Phone, UsersRound } from 'lucide-react'
 import { PageHeader } from '@/components/layouts'
-import { Alert, Badge, Button, Field, Input, Select, Tabs, Textarea } from '@/components/ui'
+import { Alert, Badge, Button, Field, Input, Modal, Select, Tabs, Textarea } from '@/components/ui'
 import { LoadingRows, Panel } from '@/components/admin-kit'
 import { GateMessage } from '@/features/auth/WorkspaceGate'
 import { useAuth } from '@/features/auth/AuthContext'
@@ -10,13 +10,18 @@ import { useApiResource } from '@/lib/useApiResource'
 import { AdvancedDiagnostic } from './AdvancedDiagnostic'
 import { ReportEditor } from './ReportEditor'
 import { ReportView } from './ReportView'
+import { Interview } from '@/features/diagnostic/Interview'
+import { ReportV2Editor } from '@/features/diagnostic/ReportV2Editor'
+import { Results } from '@/features/diagnostic/Results'
+import { addPhrases } from '@/i18n'
+import { SECTORS_CONFIG } from '@/lib/sectors'
 import { OrgMissions } from '@/features/delivery/links'
 import {
-  EVENT_LABEL, LIFECYCLE, MEETING_FORMAT, MEETING_STATUS, PAYMENT_METHOD, PAYMENT_STATUS, SITUATION, clientFilePath, dateTime, dayLong, dayShort, errorText, localDay, mad, newKey, reached, send,
-  type ClientFile as File, type Lifecycle, type PaymentMethod, type PaymentState, type Person,
+  EVENT_LABEL, LIFECYCLE, MEETING_FORMAT, MEETING_STATUS, PAYMENT_METHOD, PAYMENT_STATUS, SITUATION, clientFilePath, dateTime, isReportV2, dayLong, dayShort, errorText, localDay, mad, newKey, reached, send,
+  type ClientFile as File, type DiagnosticFile, type Lifecycle, type PaymentMethod, type PaymentState, type Person,
 } from './core'
 
-type Tab = 'dossier' | 'initial' | 'approfondi' | 'rapport' | 'offre' | 'abonnement' | 'missions' | 'historique'
+type Tab = 'dossier' | 'initial' | 'approfondi' | 'resultats' | 'rapport' | 'offre' | 'abonnement' | 'missions' | 'historique'
 
 /** Dossier client partagé par l'administration, l'Account Manager, le commercial et l'agent CRM affectés. */
 export function ClientFile({ id }: { id: string }) {
@@ -24,6 +29,7 @@ export function ClientFile({ id }: { id: string }) {
   const { data, loading, error, setData } = useApiResource<File>(`/api/journey/clients/${encodeURIComponent(id)}`)
   const [tab, setTab] = useState<Tab>('dossier')
   const back = clientFilePath(role)
+  useEffect(() => { addPhrases(data?.i18n) }, [data?.i18n])
   if (error && !data) return <GateMessage title="Dossier introuvable" detail={error}><Link to={back as never}><Button>Dossiers clients</Button></Link></GateMessage>
   if (loading && !data) return <LoadingRows count={6} />
   if (!data) return null
@@ -32,6 +38,7 @@ export function ClientFile({ id }: { id: string }) {
     { value: 'dossier', label: 'Dossier', show: true },
     { value: 'initial', label: 'Diagnostic 360°', show: true },
     { value: 'approfondi', label: 'Diagnostic approfondi', show: own || Boolean(data.advanced) },
+    { value: 'resultats', label: 'Comparaison', show: Boolean(data.results) || data.history.length > 1 },
     { value: 'rapport', label: 'Rapport', show: Boolean(data.report) || data.statuses.report === 'validated' || own },
     { value: 'offre', label: data.viewer === 'crm' ? 'Offre' : 'Offre et paiements', show: Boolean(data.offer) || data.can.offer || Boolean(data.requestedOffer) },
     { value: 'abonnement', label: 'Abonnement', show: Boolean(data.subscription) || Boolean(data.offer) },
@@ -52,8 +59,9 @@ export function ClientFile({ id }: { id: string }) {
       </div>
       <Tabs value={tab} onChange={(v) => setTab(v as Tab)} tabs={tabs.filter((t) => t.show)} />
       {tab === 'dossier' ? <Overview {...props} go={setTab} /> : null}
-      {tab === 'initial' ? <InitialAnswers file={data} /> : null}
-      {tab === 'approfondi' ? <AdvancedDiagnostic {...props} onDone={() => { setTab('rapport'); window.scrollTo({ top: 0 }) }} /> : null}
+      {tab === 'initial' ? <InitialTab file={data} /> : null}
+      {tab === 'approfondi' ? <AdvancedTab {...props} onDone={() => { setTab('rapport'); window.scrollTo({ top: 0 }) }} /> : null}
+      {tab === 'resultats' ? <Results file={data} /> : null}
       {tab === 'rapport' ? <ReportTab {...props} /> : null}
       {tab === 'offre' ? <OfferTab {...props} /> : null}
       {tab === 'abonnement' ? <SubscriptionTab {...props} /> : null}
@@ -117,7 +125,7 @@ function Overview({ file, onChange, go }: FileProps & { go: (tab: Tab) => void }
           ) : <p className="p-5 text-sm text-ink-500">Aucun rendez-vous demandé.</p>}
         </Panel>
         <Team file={file} busy={busy} run={run} />
-        <Panel title="Informations du client">
+        <Panel title="Informations du client" action={file.can.changeSector ? <ChangeSector file={file} onChange={onChange} /> : null}>
           <Facts rows={[['Entreprise', file.company], ['Contact', file.contact], ['Fonction', file.form.contactRole], ['E-mail', file.email], ['Téléphone', file.phone], ['Secteur', file.sector], ['Ville', file.city], ['Demande reçue', dateTime(file.createdAt)]]} />
         </Panel>
         <Panel title="Réponses du formulaire">
@@ -138,7 +146,7 @@ function nextStep(file: File): { text: string; tab?: Tab; cta?: string } | null 
     return { text: s.advanced === 'draft' ? 'Le diagnostic approfondi est en cours.' : 'Le diagnostic approfondi peut commencer.', ...(commercial ? { tab: 'approfondi' as const, cta: s.advanced === 'draft' ? 'Reprendre' : 'Commencer' } : {}) }
   }
   if (s.offer === 'none') return { text: file.requestedOffer ? `Le client a choisi l’offre ${file.requestedOffer.name}. Elle reste à activer.` : 'Le client peut maintenant choisir une offre.', ...(commercial ? { tab: 'offre' as const, cta: 'Activer une offre' } : {}) }
-  if (s.subscription === 'none') return { text: 'Le client peut choisir son abonnement.' }
+  if (s.subscription === 'none') return { text: 'L’offre est active : les responsables de pôle démarrent les missions. Le client peut maintenant choisir son abonnement.' }
   if (s.subscription !== 'active') return { text: s.subscription === 'pending_payment' ? 'L’abonnement attend le paiement du client.' : 'Le paiement est enregistré : l’abonnement reste à valider.', ...(file.can.subscription ? { tab: 'abonnement' as const, cta: 'Traiter l’abonnement' } : {}) }
   return null
 }
@@ -176,13 +184,41 @@ function Facts({ rows, empty }: { rows: [string, ReactNode][]; empty?: string })
   return <dl className="divide-y divide-ink-100">{shown.map(([k, v]) => <div key={k} className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[minmax(9rem,2fr)_3fr] sm:gap-4"><dt className="text-ink-500">{k}</dt><dd className="min-w-0 break-words font-medium text-ink-900">{v}</dd></div>)}</dl>
 }
 
+/** Le client répond ensuite au questionnaire de son nouveau secteur. Les diagnostics précédents restent consultables. */
+function ChangeSector({ file, onChange }: FileProps) {
+  const { busy, error, run } = useFileAction({ file, onChange })
+  const [open, setOpen] = useState(false), [sector, setSector] = useState(file.sectorKey ?? '')
+  return (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => { setSector(file.sectorKey ?? ''); setOpen(true) }}>Changer le secteur</Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Changer le secteur du client" description="Le client répondra au questionnaire du nouveau secteur. Ses réponses et rapports précédents sont conservés dans l’historique.">
+        <div className="space-y-4">
+          {error ? <Alert tone="danger">{error}</Alert> : null}
+          <Field label="Secteur"><Select value={sector} onChange={(e) => setSector(e.target.value)}>{SECTORS_CONFIG.map((s) => <option key={s.key} value={s.key}>{s.label.fr}</option>)}</Select></Field>
+          <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>Annuler</Button><Button disabled={!sector || sector === file.sectorKey || Boolean(busy)} onClick={() => void run('sector', 'sector', 'POST', { sector }).then((ok) => ok && setOpen(false))}>{busy ? 'Enregistrement…' : 'Changer le secteur'}</Button></div>
+        </div>
+      </Modal>
+    </>
+  )
+}
+
 /* ---------- Diagnostic initial ---------- */
-function InitialAnswers({ file }: { file: File }) {
-  const groups = useMemo(() => [...new Set(file.questions.map((q) => q.voletTitle))].map((title) => ({ title, rows: file.questions.filter((q) => q.voletTitle === title) })), [file.questions])
+function InitialTab({ file }: { file: File }) {
   if (file.statuses.diagnostic !== 'completed') return <Alert tone="info" title="Diagnostic non terminé">{nextStep(file)?.text}</Alert>
+  return <InitialAnswers file={file} />
+}
+/** Une évaluation commencée avec l'ancien questionnaire se termine avec lui. */
+function AdvancedTab(props: FileProps & { onDone: () => void }) {
+  const { file } = props
+  if (!file.questions.length || file.questionnaire?.legacy) return <AdvancedDiagnostic {...props} />
+  if (file.viewer === 'crm' && file.advanced?.status !== 'validated') return <Alert tone="info">Le diagnostic approfondi est en cours : vous le lirez dès que le commercial l’aura validé.</Alert>
+  return <Interview {...props} />
+}
+export function InitialAnswers({ file }: { file: DiagnosticFile }) {
+  const groups = useMemo(() => [...new Set(file.questions.map((q) => q.voletTitle))].map((title) => ({ title, rows: file.questions.filter((q) => q.voletTitle === title) })), [file.questions])
   return (
     <div className="space-y-5">
-      {file.diagnosticSubmittedAt ? <p className="text-sm text-ink-600">{`Envoyé le ${dateTime(file.diagnosticSubmittedAt)}`}</p> : null}
+      {file.diagnosticSubmittedAt ? <p className="text-sm text-ink-600">{`Envoyé le ${dateTime(file.diagnosticSubmittedAt)}`}{file.questionnaire ? <span>{', '}<span>{`Version ${file.questionnaire.version}`}</span></span> : null}</p> : null}
       {groups.map((g) => (
         <Panel key={g.title} title={g.title}>
           <ul className="divide-y divide-ink-100">
@@ -190,7 +226,8 @@ function InitialAnswers({ file }: { file: File }) {
               <li key={q.id} className="px-5 py-4 text-sm">
                 <div className="flex items-start justify-between gap-3"><p className="font-semibold text-ink-950">{q.question}</p><span className="shrink-0 tabular-nums text-ink-500">{q.score ? `${q.score}/5` : 'Sans note'}</span></div>
                 <p className="mt-1.5 leading-relaxed text-ink-700">{q.answer ?? 'Je ne sais pas encore'}</p>
-                {q.comment ? <p className="mt-1 text-ink-500">{`« ${q.comment} »`}</p> : null}
+                {q.level && q.score ? <p className="mt-0.5 text-xs text-ink-500">{q.level}</p> : null}
+                {q.comment ? <p className="mt-1 text-ink-500" data-no-translate>{`« ${q.comment} »`}</p> : null}
               </li>
             ))}
           </ul>
@@ -203,10 +240,11 @@ function InitialAnswers({ file }: { file: File }) {
 /* ---------- Rapport ---------- */
 function ReportTab(props: FileProps) {
   const { file } = props
-  if (file.can.report && file.report) return <ReportEditor {...props} />
+  if (file.can.report && file.report) return isReportV2(file.report) ? <ReportV2Editor {...props} /> : <ReportEditor {...props} />
   if (file.report) return (
     <div className="space-y-4">
       {file.reportValidatedAt ? <Alert tone="success">{`Rapport validé le ${dateTime(file.reportValidatedAt)}${file.report.validatedByName ? ` par ${file.report.validatedByName}` : ''}. Le client voit exactement ce contenu.`}</Alert> : <Alert tone="warning">Rapport en cours de relecture par le commercial. Le client ne le voit pas encore.</Alert>}
+      {file.reportValidatedAt && isReportV2(file.report) ? <a className="inline-flex" href={`/api/journey/clients/${encodeURIComponent(file.id)}/report/pdf`} download><Button size="sm" variant="outline"><Download size={14} />Télécharger le PDF</Button></a> : null}
       <ReportView report={file.report} />
     </div>
   )
@@ -260,6 +298,7 @@ function OfferTab({ file, onChange }: FileProps) {
   const [code, setCode] = useState(file.requestedOffer?.code ?? ''), [note, setNote] = useState('')
   const [draft, setDraft] = useState(emptyPayment), [key] = useState(newKey)
   const chosen = file.catalog.offers.find((o) => o.code === code)
+  const covers = (offer: string) => (file.report && isReportV2(file.report) ? file.report.offers.find((o) => o.code === offer) : undefined)
   if (file.offer) return (
     <div className="space-y-5">
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -281,6 +320,7 @@ function OfferTab({ file, onChange }: FileProps) {
               <span className="block font-semibold text-ink-950">{o.name}</span>
               <span className="mt-1 block font-display text-xl font-bold tabular-nums text-ink-950">{mad(o.price)}</span>
               {o.summary ? <span className="mt-2 block text-xs leading-relaxed text-ink-600">{o.summary}</span> : null}
+              {covers(o.code) ? <span className="mt-2 block text-xs font-semibold text-brand-800">{`${covers(o.code)!.covers} des ${covers(o.code)!.needed} pôles recommandés`}</span> : null}
             </button>
           ))}
         </div>

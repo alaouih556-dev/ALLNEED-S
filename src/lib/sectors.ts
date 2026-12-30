@@ -6,7 +6,7 @@ import type { Sector } from '@/types'
  *
  * `slug` est l'identifiant public (URL, inscription). `key` est la valeur stockée en base :
  * les trois secteurs historiques gardent leur clé pour ne pas toucher aux données existantes.
- * `diagnostic` vaut null tant qu'aucun questionnaire n'existe pour le secteur.
+ * `diagnostic` désigne l'ancien questionnaire de 40 questions : seuls les trois secteurs historiques en ont un.
  *
  * Le français reste la langue source affichée ; l'anglais est servi par `src/i18n/en.json`
  * (vérifié par `npm run test:sectors`).
@@ -186,8 +186,3 @@ export function getSector(value: unknown): SectorConfig | null {
   return SECTORS_CONFIG.find((sector) => sector.slug === value || sector.key === value) ?? null
 }
 export const getSectorLabel = (value: unknown): string => getSector(value)?.label.fr ?? (typeof value === 'string' ? value : '')
-/** Un secteur connu sans questionnaire : le client voit « questionnaire en préparation ». */
-export const isDiagnosticPending = (value: unknown): boolean => {
-  const sector = getSector(value)
-  return Boolean(sector && !sector.diagnostic)
-}

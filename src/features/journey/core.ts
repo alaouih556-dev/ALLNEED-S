@@ -1,4 +1,5 @@
 import { apiRequest } from '@/lib/accompagnement'
+import type { AssessedAnswer, Evidence, Kind, ReportV2, Results, ScoreChange } from '@/features/diagnostic/types'
 
 /* Parcours client : mêmes noms que backend/client-journey.mjs. Le serveur calcule l'étape et les droits. */
 export interface Person { id: string; name: string; email: string }
@@ -52,6 +53,10 @@ export interface Report {
   validatedAt?: string; validatedByName?: string
 }
 
+/** Les rapports validés avant la nouvelle version gardent leur forme d'origine. */
+export type AnyReport = Report | ReportV2
+export const isReportV2 = (report: AnyReport): report is ReportV2 => 'version' in report && report.version === 2
+
 export interface ClientRow {
   id: string; orgId: string | null; company: string; contact: string; email: string; phone: string; sector: string; city: string; createdAt: string
   meeting: Meeting | null; lifecycle: Lifecycle
@@ -64,14 +69,22 @@ export interface ClientRow {
 }
 export interface Question {
   id: string; volet: number; voletTitle: string; title: string; question: string; score: number; answer: string | null; comment: string
+  kind?: Kind; options?: string[]; level?: string
   followUp: { question: string; kind: 'unknown' | 'keep' | 'gap'; target: string | null }
 }
-export interface Advanced { status: 'draft' | 'validated'; answers: Record<string, { answer: string; observation: string }>; problems: string; objectives: string; observations: string; savedAt?: string; validatedAt?: string }
-export interface ClientFile extends ClientRow {
+export interface Advanced { status: 'draft' | 'validated'; answers: Record<string, { answer: string; observation: string } & Partial<AssessedAnswer>>; changes?: ScoreChange[]; files?: Evidence[]; problems: string; objectives: string; observations: string; savedAt?: string; validatedAt?: string }
+/** Un diagnostic tel que l'équipe le lit, en cours ou ancien. */
+export interface DiagnosticFile {
+  questions: Question[]; diagnosticSubmittedAt: string | null; questionnaire: { version: number; legacy: boolean } | null; advanced: Advanced | null; results: Results | null
+  report: AnyReport | null; reportValidatedAt: string | null; legacyDiagnosticId: string | null; reportHistory?: { generatedAt?: string; archivedAt: string }[]
+  clarifications?: { id: string; question: string | null; message: string; byName: string; at: string }[]; i18n?: Record<string, string>
+}
+export interface DiagnosticSession { id: string; current: boolean; sector: string; version: number; submittedAt: string | null; validatedAt: string | null }
+export interface ClientFile extends ClientRow, DiagnosticFile {
   viewer: 'admin' | 'am' | 'observer' | 'commercial' | 'crm'
-  can: { assign: boolean; confirmMeeting: boolean; advanced: boolean; report: boolean; offer: boolean; offerPayment: boolean; subscription: boolean }
+  can: { assign: boolean; changeSector: boolean; clarify: boolean; confirmMeeting: boolean; advanced: boolean; report: boolean; offer: boolean; offerPayment: boolean; subscription: boolean }
   form: { situation: string | null; contactRole: string; assessment: { id: string; question: string; labels: string[] }[] }
-  questions: Question[]; diagnosticSubmittedAt: string | null; advanced: Advanced | null; report: Report | null; reportValidatedAt: string | null; legacyDiagnosticId: string | null
+  history: DiagnosticSession[]; sectorKey: string | null
   catalog: { offers: { code: string; name: string; price: number; summary?: string }[]; methods: PaymentMethod[] }
   requestedOffer: { code: string; name: string } | null
   offer: { id: string; code: string; name: string; activatedAt: string | null; note: string; payment: PaymentState | null } | null
@@ -88,7 +101,7 @@ export const EVENT_LABEL: Record<string, string> = {
   inscription_recue: 'Demande reçue', concierge_affecte: 'Account Manager affecté', activation_demandee: 'Lien de création envoyé', compte_active: 'Compte créé', creneau_valide: 'Rendez-vous confirmé',
   appel_effectue: 'Appel effectué', diagnostic_termine: 'Diagnostic 360° terminé', commercial_affecte: 'Commercial affecté', crm_affecte: 'Agent CRM affecté',
   diagnostic_approfondi_commence: 'Diagnostic approfondi commencé', diagnostic_approfondi_termine: 'Diagnostic approfondi terminé', diagnostic_approfondi_rouvert: 'Diagnostic approfondi rouvert',
-  rapport_genere: 'Rapport généré', rapport_valide: 'Rapport validé', offre_activee: 'Offre activée', paiement_offre: 'Paiement de l’offre', abonnement_choisi: 'Abonnement choisi',
+  precision_demandee: 'Précision demandée au client', secteur_modifie: 'Secteur modifié', rapport_genere: 'Rapport généré', rapport_valide: 'Rapport validé', offre_activee: 'Offre activée', paiement_offre: 'Paiement de l’offre', abonnement_choisi: 'Abonnement choisi',
   paiement_abonnement: 'Paiement de l’abonnement', abonnement_active: 'Abonnement activé', besoins_ouvert: 'Accès Besoins ouvert',
 }
 

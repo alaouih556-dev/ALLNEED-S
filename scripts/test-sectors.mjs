@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { SECTOR_CATALOG } from '../backend/sectors.mjs'
-import { SECTORS_CONFIG, SECTOR_SLUGS, getSector, isDiagnosticPending } from '../src/lib/sectors.ts'
+import { BUILT } from '../backend/diagnostic/registry.mjs'
+import { SECTORS_CONFIG, SECTOR_SLUGS, getSector } from '../src/lib/sectors.ts'
 import { SECTOR_PAGES, SECTOR_PAGE_TRANSLATIONS } from '../src/data/sector-pages.ts'
 import { UNIVERS_COMPANIES } from '../src/data/univers.ts'
 import { EXPERIENCES, assessmentFor, sectorExperiencePairs } from '../src/sectors/index.ts'
@@ -14,8 +15,7 @@ assert.deepEqual(SECTOR_CATALOG.map(({ slug, key, label }) => ({ slug, key, labe
 assert.equal(getSector('tourisme')?.slug, 'tourisme-hotellerie-restauration')
 assert.equal(getSector('enseignement')?.slug, 'enseignement-prive')
 assert.equal(getSector('inconnu'), null)
-assert.equal(isDiagnosticPending('sante'), false)
-assert.equal(isDiagnosticPending('btp-immobilier'), true)
+assert.deepEqual(SECTORS_CONFIG.map((s) => s.key).filter((k) => BUILT[k]?.length !== 20), [], 'chaque secteur a son questionnaire de 20 questions')
 // Anciennes valeurs stockées : la clé « btp-immobilier » reste le secteur BTP, « services-artisanat » l'artisanat.
 assert.equal(getSector('btp-immobilier')?.label.fr, 'BTP (aménagement / décoration / tapisserie)')
 assert.equal(getSector('services-artisanat')?.label.fr, 'Artisanat & professions libérales')

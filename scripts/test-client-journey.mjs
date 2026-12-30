@@ -5,7 +5,8 @@ import { createHmac, randomBytes, scryptSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { QUESTIONNAIRES } from '../backend/diagnostic-questions.mjs'
+import { resolve } from '../backend/diagnostic/build.mjs'
+import { BUILT } from '../backend/diagnostic/registry.mjs'
 
 const API = 9127, origin = 'http://127.0.0.1:9128', base = `http://127.0.0.1:${API}`, secret = randomBytes(32).toString('base64url')
 const password = randomBytes(18).toString('base64url'), salt = randomBytes(8).toString('hex')
@@ -85,15 +86,15 @@ try {
   check('tout est fermé avant le diagnostic', Object.values(mine.access).every((v) => v === false))
   for (const path of ['/api/studio/overview', '/api/websites', '/api/documents', '/api/missions', '/api/offers', '/api/needs']) check(`fermé côté serveur avant le diagnostic : ${path}`, (await call('client', 'GET', path)).status === 403)
   check('compte et notifications restent ouverts', (await call('client', 'GET', '/api/me')).status === 200 && (await call('client', 'GET', '/api/notifications')).status === 200)
-  const questions = QUESTIONNAIRES.sante.questions
-  const answers = Object.fromEntries(questions.map((q, i) => [q.id, { score: i % 6, comment: i === 0 ? 'Réponse libre' : '', completed: true }]))
+  const questions = resolve(BUILT.sante).map((q) => ({ ...q, id: q.key }))
+  const answers = Object.fromEntries(questions.map((q, i) => [q.id, { choice: i % 6, comment: i === 0 ? 'Réponse libre' : '', completed: true }]))
   const part = Object.fromEntries(Object.entries(answers).slice(0, 7))
   r = await call('client', 'PUT', '/api/journey/me/diagnostic', { answers: part }); check('brouillon enregistré', r.data.answered === 7 && r.data.total === questions.length, r)
-  mine = await me(); check('brouillon retrouvé à la connexion suivante', mine.diagnostic.status === 'in_progress' && Object.keys(mine.diagnostic.answers).length === 7)
+  mine = await me(); check('brouillon retrouvé à la connexion suivante', mine.diagnostic.status === 'in_progress' && Object.keys((await call('client', 'GET', '/api/journey/me/diagnostic')).data.answers).length === 7)
   check('étape INITIAL_DIAGNOSTIC_PENDING', await stage(id) === 'INITIAL_DIAGNOSTIC_PENDING')
   r = await call('client', 'POST', '/api/journey/me/diagnostic/submit', {}); check('envoi incomplet refusé', r.status === 400 && r.data.missing.length === questions.length - 7, r)
   r = await call('client', 'POST', '/api/diagnostics', { orgId, format: 'Complet', sector: 'sante', answers: part }); check('ancienne route : incomplet refusé aussi', r.status === 400, r)
-  r = await call('client', 'PUT', '/api/journey/me/diagnostic', { answers: { '1A1': { score: 9 } } }); check('note invalide refusée', r.status === 400, r)
+  r = await call('client', 'PUT', '/api/journey/me/diagnostic', { answers: { q01: { choice: 9 } } }); check('note invalide refusée', r.status === 400, r)
   check('brouillon invisible dans la liste des diagnostics', (await call('admin', 'GET', '/api/diagnostics')).data.every((d) => d.status !== 'brouillon'))
   r = await call('client', 'POST', '/api/journey/me/diagnostic/submit', { answers }); check('diagnostic envoyé', r.status === 201 && r.data.access.diagnosticCompleted && !r.data.access.report && !r.data.access.offers, r)
   r = await call('client', 'POST', '/api/journey/me/diagnostic/submit', { answers }); check('second envoi refusé', r.status === 409, r)
@@ -128,25 +129,25 @@ try {
   /* 5. Diagnostic approfondi et rapport */
   r = await call('sales', 'GET', file)
   const q0 = r.data.questions[1]
-  check('question, réponse et question de suivi', q0.question && q0.answer === questions[1].levels[0] && q0.followUp.question === questions[1].relance, r)
-  const adv = Object.fromEntries(questions.map((q) => [q.id, { answer: `Précision ${q.id}`, observation: q.id === '1A2' ? 'Constat terrain' : '' }]))
+  check('question, réponse et question de suivi', q0.question && q0.answer === questions[1].options[0] && q0.followUp.question === questions[1].advanced, r)
+  const adv = Object.fromEntries(questions.map((q) => [q.id, { answer: `Précision ${q.id}`, observation: q.id === 'q02' ? 'Constat terrain' : '' }]))
   r = await call('sales', 'PUT', `${file}/advanced`, { answers: Object.fromEntries(Object.entries(adv).slice(0, 5)), problems: 'Trop de papier' }); check('brouillon approfondi', r.data.advanced.status === 'draft' && r.data.lifecycle === 'ADVANCED_DIAGNOSTIC_IN_PROGRESS', r)
   r = await call('sales', 'POST', `${file}/advanced/validate`, {}); check('validation incomplète refusée', r.status === 400 && r.data.missing.length === questions.length - 5, r)
   check('agent CRM : lecture seule', (await call('agent', 'PUT', `${file}/advanced`, { answers: {} })).status === 403)
   r = await call('sales', 'POST', `${file}/report/validate`, {}); check('rapport avant l’approfondi refusé', r.status === 409, r)
   r = await call('sales', 'POST', `${file}/advanced/validate`, { answers: adv, objectives: 'Gagner du temps' })
-  check('rapport généré', r.status === 200 && r.data.lifecycle === 'REPORT_PENDING_VALIDATION' && r.data.report.priorities.length > 0 && r.data.report.recommendations.length > 0, r)
-  const report = r.data.report, scored = questions.filter((q, i) => i % 6)
-  const expected = Math.round(questions.reduce((sum, q, i) => sum + (i % 6), 0) / (5 * scored.length) * 100)
+  check('rapport généré', r.status === 200 && r.data.lifecycle === 'REPORT_PENDING_VALIDATION' && r.data.report.recommendations.some((x) => x.top) && r.data.report.recommendations.length > 0, r)
+  const report = r.data.report, inner = questions.map((q, i) => (q.kind === 'internal' ? i % 6 : 0)).filter(Boolean)
+  const expected = Math.round((inner.reduce((sum, n) => sum + n, 0) - inner.length) / (4 * inner.length) * 100)
   check('indice calculé sur les vraies réponses', report.overall.index === expected && report.overall.summary.includes('Gagner du temps') && report.overall.summary.includes('Trop de papier'))
-  check('rapport nourri par les réponses et constats', JSON.stringify(report).includes('Précision 1A2') && JSON.stringify(report).includes('Constat terrain'))
+  check('rapport nourri par les réponses et constats', /Précision q\d\d/.test(JSON.stringify(report)) && JSON.stringify(report).includes('Constat terrain'))
   check('client : rapport en brouillon invisible', !(await me()).access.report && !JSON.stringify((await call('client', 'GET', '/api/diagnostics')).data).includes('Précision'))
   check('agent CRM : brouillon de rapport invisible', (await call('agent', 'GET', file)).data.report === null)
   const diagId = stored().diagnostics.find((d) => d.orgId === orgId).id
   check('restitution refusée avant validation', (await call('client', 'GET', `/api/diagnostics/${diagId}/restitution`)).status >= 400)
   r = await call('am', 'PATCH', `/api/diagnostics/${diagId}`, { publishRestitution: true }); check('publication hors parcours refusée', r.status === 409, r)
   r = await call('sales', 'POST', `${file}/offer`, { key: 'k0', offerCode: 'PRO' }); check('offre avant rapport refusée', r.status === 409, r)
-  r = await call('sales', 'PUT', `${file}/report`, { summary: 'Synthèse relue', recommendations: [{ title: 'Agenda', text: 'Mettre en place un agenda partagé' }] }); check('rapport modifié', r.data.report.overall.summary === 'Synthèse relue', r)
+  r = await call('sales', 'PUT', `${file}/report`, { summary: 'Synthèse relue', recommendations: [{ key: report.recommendations[0].key, title: 'Agenda', description: 'Mettre en place un agenda partagé', top: true }] }); check('rapport modifié', r.data.report.overall.summary === 'Synthèse relue', r)
   r = await call('sales', 'POST', `${file}/report/validate`, {}); check('rapport validé', r.status === 200 && r.data.lifecycle === 'REPORT_VALIDATED', r)
   r = await call('client', 'GET', `/api/diagnostics/${diagId}/restitution`); check('client : même rapport', r.status === 200 && r.data.report.overall.summary === 'Synthèse relue' && r.data.report.recommendations[0].title === 'Agenda' && !JSON.stringify(r.data).includes('validatedBy"'), r)
   for (const who of ['am', 'admin', 'agent']) check(`${who} : même rapport`, (await call(who, 'GET', file)).data.report?.overall.summary === 'Synthèse relue')

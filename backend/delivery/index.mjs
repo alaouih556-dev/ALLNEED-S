@@ -112,7 +112,7 @@ export function createDelivery({ db, saveDb, json, readBody, audit, pushNotifica
     ;(need.timeline ||= []).push({ at: nowIso(), label: body.covered ? 'Couvert par l’abonnement : mission ouverte' : 'Hors abonnement : un devis sera préparé' })
     ctx.log(m, 'besoin', body.covered ? 'Couvert par l’abonnement' : 'Hors abonnement, devis nécessaire', user, { note, client: true })
     ctx.notify(ctx.clients(m), m, 'need_decided', 'Votre besoin est étudié', body.covered ? `« ${m.title} » est couvert par votre abonnement : la mission est ouverte.` : `« ${m.title} » demande un devis : vous le recevrez bientôt.`)
-    if (body.covered) ctx.notify(ctx.poleLeads(m), m, 'department', 'Nouvelle mission pour votre pôle', `« ${m.title} ».`)
+    if (body.covered) ctx.notify(ctx.poleLeads(m), m, 'department', 'Nouvelle mission pour votre pôle', `« ${m.title} ». Choisissez l’expert, puis démarrez la mission.`, { important: true, role: 'Responsable de pôle' })
     saveDb(db); audit('need.decide', { by: user.id, need: need.id, mission: m.id, covered: body.covered })
     return m
   }
@@ -248,9 +248,8 @@ export function createDelivery({ db, saveDb, json, readBody, audit, pushNotifica
         if (M === 'DELETE' && sub) { work.removeDeliverable(user, m, sub); return done() }
       }
       if (M === 'POST') switch (action) {
-        case 'assign': only('manager'); work.assign(user, m, body); return done()
-        case 'plan': only('manager', 'lead'); work.plan(user, m); return done()
-        case 'start': only('expert'); ctx.requireOpen(m); work.start(user, m); saveDb(db); return done()
+        case 'assign': only('manager', 'lead'); work.assign(user, m, role, body); return done()
+        case 'start': only('manager', 'lead'); work.launch(user, m, role, body); return done()
         case 'block': only('manager', 'lead'); if (PREPARATION.has(m.state)) fail(409, 'la mission n’a pas commencé'); work.pause(user, m, 'bloquee', body.reason); return done()
         case 'suspend': only('manager'); work.pause(user, m, 'suspendue', body.reason); return done()
         case 'cancel': only('manager'); work.pause(user, m, 'annulee', body.reason); return done()
@@ -259,7 +258,7 @@ export function createDelivery({ db, saveDb, json, readBody, audit, pushNotifica
         case 'submit': only('expert'); m.phase === 'final' ? work.submitFinal(user, m) : work.submitProposals(user, m); return done()
         case 'review': work.review(user, m, role, body); return done()
         case 'publication': only('manager'); work.publish(user, m, body); return done()
-        case 'finalization': only('manager'); work.requireFinalization(user, m); return done()
+        case 'finalization': only('manager', 'lead'); work.requireFinalization(user, m); return done()
         case 'comments': only('manager', 'lead', 'partner', 'expert', 'client'); work.comment(user, m, role, body); return done(201)
         case 'info': if (sub === 'answer') { only('client'); quotes.answerInfo(user, m, body.answer) } else { only('manager'); if (CLOSED.has(m.state)) fail(409, 'cette mission est clôturée'); quotes.requestInfo(user, m, body.question) } return done()
         case 'quote': only('manager'); if (sub === 'send') quotes.sendQuote(user, m); else quotes.saveQuote(user, m, body); return done()

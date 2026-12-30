@@ -20,6 +20,8 @@ import { createStudio } from './studio.mjs'
 import { createClientJourney } from './client-journey.mjs'
 import { createDelivery } from './delivery/index.mjs'
 import { DELIVERY_TABLES, POLE_ROLES, prepareDelivery } from './delivery/catalog.mjs'
+import { QUESTIONNAIRE_TABLES } from './diagnostic/registry.mjs'
+import { isV2, publicReport } from './diagnostic/session.mjs'
 
 const scrypt = promisify(scryptCallback)
 // Vercel : pas de disque durable, chaque requête relit et écrit directement Supabase.
@@ -58,6 +60,8 @@ const STUDIO_TABLES = {
   studioSocialPosts: 'v46_studio_social_posts', studioSettings: 'v46_studio_settings',
   // Pôles d'expertise et missions : même isolement.
   ...DELIVERY_TABLES,
+  // Versions de questionnaire créées par l'administrateur.
+  ...QUESTIONNAIRE_TABLES,
 }
 
 const emptyDb = () => ({
@@ -357,6 +361,8 @@ function recommendOfferCode(diagnostic) {
   const analysis = diagnostic.analysis && typeof diagnostic.analysis === 'object' ? diagnostic.analysis : {}
   const explicit = normalizeOfferCode(analysis.recommendedOfferCode || diagnostic.recommendedOfferCode)
   if (explicit) return explicit
+  // Nouveau rapport : l'offre la plus simple parmi celles qui couvrent le plus de pôles recommandés.
+  if (isV2(diagnostic)) return normalizeOfferCode([...(diagnostic.report?.offers || [])].sort((a, b) => b.covers - a.covers)[0]?.code) || null
   const priorities = Array.isArray(analysis.priorities)
     ? analysis.priorities.length
     : Array.isArray(diagnostic.synthesis?.priorities) ? diagnostic.synthesis.priorities.length : 0
@@ -755,7 +761,12 @@ const ANALYSIS_LISTS = ['priorities', 'recommendations', 'strengths', 'weaknesse
  */
 function serializeDiagnosticFor(user, diagnostic) {
   if (!diagnostic) return diagnostic
-  if (OPERATIONS_ROLES.has(user.role)) return diagnostic
+  if (OPERATIONS_ROLES.has(user.role)) {
+    if (!isV2(diagnostic)) return diagnostic
+    // Le nouveau questionnaire se lit et se traite dans le dossier client.
+    const { advanced: _advanced, reportHistory: _history, ...rest } = diagnostic
+    return { ...rest, fileId: journey.fileIdOf(diagnostic.orgId) }
+  }
   const published = canClientViewRestitution(diagnostic)
   const copy = { ...diagnostic }
   delete copy.analysis
@@ -764,6 +775,12 @@ function serializeDiagnosticFor(user, diagnostic) {
   delete copy.publishedBy
   delete copy.advanced
   delete copy.report
+  delete copy.reportHistory
+  delete copy.clarifications
+  delete copy.activities
+  delete copy.questionnaireVersion
+  // Nouveau questionnaire : le client relit ses réponses dans son diagnostic, sans aucune note.
+  if (isV2(diagnostic)) copy.answers = {}
   copy.synthesis = published ? (diagnostic.synthesis ?? null) : null
   copy.notes = published ? (diagnostic.notes ?? '') : ''
   copy.restitutionPublished = published
@@ -775,8 +792,7 @@ function serializeDiagnosticFor(user, diagnostic) {
 /** Rapport validé du parcours client, sans les identifiants internes. */
 function clientReport(report) {
   if (report?.status !== 'validated') return null
-  const { generatedBy, generatedAt, validatedBy, updatedAt, ...shared } = report
-  return shared
+  return publicReport(report)
 }
 
 /** Chapitres et champs de la restitution tels que le client les voit une fois publiée. */
@@ -795,6 +811,7 @@ function publicRestitutionPayload(diagnostic, orgName = '') {
     restoredAt: diagnostic.restoredAt || null,
     notes: diagnostic.notes || '',
     report: clientReport(diagnostic.report),
+    i18n: journey.reportI18n(diagnostic),
     synthesis: diagnostic.synthesis || { confirmed: [], priorities: [], watch: [], opportunities: [], actions: [] },
     analysis: {
       priorities: analysis.priorities || [],
@@ -1214,6 +1231,7 @@ const teamTasks = createTeamTasks({ db, saveDb, json, readBody, pushNotification
 const journey = createClientJourney({
   db, saveDb, json, readBody, audit, pushNotification, notifyAdmins, pushRegistrationEvent, sendSmtpMail, hashPassword, accountPayload, ensureOrgForRegistration, notifyRestitutionPublished, sendRestitutionPublishedEmails, sessionSecret, crm,
   openSession: (user) => cookie(issueSession(user), SESSION_TTL_SECONDS),
+  storage: () => projectStorage, serverless, questionnairesReady: () => !Object.values(QUESTIONNAIRE_TABLES).some((table) => missingTables.has(table)),
   ownerPermissions: OWNER_PERMISSIONS, publishedDiagnostic: latestPublishedDiagnosticForOrg, isPublished: canClientViewRestitution, appOrigin: process.env.ALLNEEDS_PUBLIC_URL || FRONTEND_ORIGIN,
   offers: { active: activeOfferForOrg, item: offerCatalogItem, catalog: () => OFFER_CATALOG, ensureMissions: ensureMissionsForOffer },
   needs: { active: activeNeedsSubscriptionForOrg, plan: needsPlanItem, activate: activateNeedsSubscription, sendEmails: sendNeedsActivatedEmails },
@@ -2569,6 +2587,8 @@ async function routeRequest(req, res) {
       const now = new Date().toISOString()
       const str = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
+      // Diagnostic à 20 questions : notes, constats et publication passent par le dossier client, jamais par cette route.
+      if (isStaff && isV2(diagnostic)) return json(res, 409, { error: 'ce diagnostic est évalué et validé par le commercial, depuis le dossier client', code: 'REPORT_BY_COMMERCIAL' }, cors)
       if (isClient && !isStaff) {
         if (body.restoreAck === true) {
           if (diagnostic.restoredAt) return json(res, 409, { error: 'restitution déjà prise en compte' })

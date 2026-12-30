@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Archive, FileImage, FileSpreadsheet, FileText, Film, Link2, Presentation, Shapes, Upload } from 'lucide-react'
+import { Archive, Check, FileImage, FileSpreadsheet, FileText, Film, Link2, Presentation, Shapes, Upload } from 'lucide-react'
 import { Alert, Badge, Button, Field, Input, Modal, Progress, Textarea, type Tone } from '@/components/ui'
 import { dateTime, dayShort, errorText } from '@/features/journey/core'
 import { cn } from '@/lib/utils'
@@ -13,6 +13,13 @@ export const KIND_LABEL: Record<string, string> = { image: 'Image', video: 'Vid�
 /** Barre d'avancement avec sa valeur : jamais la couleur seule. */
 export function Bar({ value, className }: { value: number; className?: string }) {
   return <span className={cn('flex items-center gap-2', className)}><Progress value={value} tone={value === 100 ? 'emerald' : 'brand'} className="flex-1" /><b className="w-10 text-right text-xs tabular-nums text-ink-700">{`${value} %`}</b></span>
+}
+const STEPS = ['Préparer', 'Travailler', 'Client', 'Terminé']
+/** Les quatre étapes d'une mission, identiques pour tout le monde. 0 : mission annulée. */
+export function Steps({ step, compact, className }: { step: number; compact?: boolean; className?: string }) {
+  const tone = (n: number) => (n > step ? 'bg-ink-200' : step === 4 ? 'bg-emerald-600' : 'bg-brand-600')
+  if (compact) return <span className={cn('block', className)}><span className="flex gap-1" aria-hidden>{STEPS.map((label, i) => <span key={label} className={cn('h-1.5 flex-1 rounded-full', tone(i + 1))} />)}</span>{step ? <span className="mt-1.5 block text-xs font-semibold text-ink-700">{STEPS[step - 1]}</span> : null}</span>
+  return <ol className={cn('grid grid-cols-4 gap-1.5', className)}>{STEPS.map((label, i) => <li key={label} aria-current={i + 1 === step ? 'step' : undefined}><span aria-hidden className={cn('block h-2 rounded-full', tone(i + 1))} /><span className={cn('mt-1.5 flex items-center gap-1 text-xs sm:text-sm', i + 1 === step ? 'font-bold text-ink-950' : i + 1 < step ? 'text-ink-700' : 'text-ink-500')}>{i + 1 < step || step === 4 ? <Check size={13} aria-hidden /> : null}{label}</span></li>)}</ol>
 }
 export function Facts({ rows, className }: { rows: [string, ReactNode][]; className?: string }) {
   return <dl className={cn('grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2', className)}>{rows.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-ink-500">{k}</dt><dd className="mt-0.5 break-words font-medium text-ink-900">{v}</dd></div>)}</dl>
@@ -43,7 +50,7 @@ export function MissionItem({ m }: { m: MissionRow }) {
           {m.next.action ? <p className="mt-1.5 text-xs text-ink-600"><b className="font-semibold text-ink-800">{m.next.action}</b>{m.next.responsible ? <span className="block" data-no-translate>{m.next.responsible}</span> : null}</p> : null}
           {m.blockReason ? <p className="mt-1 text-xs text-red-700">{m.blockReason}</p> : null}
         </div>
-        <div><Bar value={m.progress} /><p className="mt-1 text-xs text-ink-500">{m.dueDate ? dayShort(m.dueDate) : 'Sans échéance'}</p></div>
+        <div><Steps compact step={m.step} /><p className="mt-1 text-xs text-ink-500">{m.dueDate ? dayShort(m.dueDate) : 'Sans échéance'}</p></div>
       </Link>
     </li>
   )

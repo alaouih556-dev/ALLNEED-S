@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, BadgeCheck, ListChecks, ShieldAlert, TrendingUp, Wrench } from 'lucide-react'
 import { Badge, Card, Progress } from '@/components/ui'
-import type { Report, ReportItem, ReportPriority } from './core'
+import { ReportV2View } from '@/features/diagnostic/ReportV2View'
+import { isReportV2, type AnyReport, type Report, type ReportItem, type ReportPriority } from './core'
 
 const IMPORTANCE: Record<ReportPriority['importance'], { label: string; tone: 'danger' | 'warning' | 'neutral' }> = {
   haute: { label: 'Priorité haute', tone: 'danger' }, moyenne: { label: 'Priorité moyenne', tone: 'warning' }, faible: { label: 'Priorité faible', tone: 'neutral' },
@@ -9,7 +10,12 @@ const IMPORTANCE: Record<ReportPriority['importance'], { label: string; tone: 'd
 const barTone = (index: number) => (index >= 60 ? 'emerald' : index >= 40 ? 'amber' : 'red') as 'emerald' | 'amber' | 'red'
 
 /** Rapport de diagnostic : même contenu, lu en base, pour le client et pour son équipe. */
-export function ReportView({ report }: { report: Report }) {
+export function ReportView({ report }: { report: AnyReport }) {
+  return isReportV2(report) ? <ReportV2View report={report} /> : <EarlierReport report={report} />
+}
+
+/** Rapport issu du questionnaire de 40 questions : affiché tel qu'il a été validé. */
+function EarlierReport({ report }: { report: Report }) {
   return (
     <div className="space-y-6">
       <Card className="p-5 sm:p-7">

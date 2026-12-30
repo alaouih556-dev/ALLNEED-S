@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, Navigate, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, Check, CreditCard, Download, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useDemo, tierLimit } from '@/store/store'
@@ -30,9 +30,14 @@ import { useParcours, parcoursCurrentStep } from '@/lib/parcours'
 import { buildDiagnosticView, readLocalAnswers } from '@/lib/priorities'
 
 export const Route = createFileRoute('/app/abonnement')({
-  component: AbonnementPage,
+  component: AbonnementRoute,
   head: () => ({ meta: [{ title: 'Mon abonnement — ALLNEEDS' }] }),
 })
+
+/** Un client connecté gère son abonnement dans la page du parcours ; celle-ci reste celle de la démonstration. */
+function AbonnementRoute() {
+  return useAuth().status === 'authenticated' ? <Navigate to="/app/mon-abonnement-besoins" replace /> : <AbonnementPage />
+}
 
 const STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' }> = {
   actif: { label: 'Actif', tone: 'success' },

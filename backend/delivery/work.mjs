@@ -1,8 +1,8 @@
 import { longDate } from './pdf.mjs'
-import { CLOSED, PREPARATION, TASK_STATES, canMoveTask } from './states.mjs'
+import { CLOSED, PREPARATION, READY, TASK_STATES, canMoveTask } from './states.mjs'
 import { day, fail, list, newId, nowIso, number, priority, text } from './context.mjs'
 import { safeUrl } from './files.mjs'
-import { POLE_EXPERT } from './catalog.mjs'
+import { POLE_EXPERT, isCreative, setChoice } from './catalog.mjs'
 
 const BLOCKS = new Set(['text', 'image', 'gallery', 'video', 'document', 'link', 'file', 'comparison', 'results'])
 const SLOTS = ['A', 'B']
@@ -15,8 +15,11 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
   const save = (action, user, m, extra = {}) => { m.updatedAt = nowIso(); saveDb(db); audit(action, { by: user.id, mission: m.id, ...extra }) }
 
   /* ---------- Affectation ---------- */
-  function assign(user, m, body) {
+  /** Un responsable compose l'équipe avec ses propres experts ; ceux d'un autre pôle, déjà choisis par la direction, peuvent rester. */
+  function assign(user, m, role, input) {
     requireOpen(m)
+    const lead = role === 'lead', own = lead ? ctx.managedPoles(user).map((p) => p.id) : [], body = lead ? { ...input, poleId: m.poleId, collaboratingPoleIds: undefined } : input
+    if (lead && list(body.expertIds, 30, 60, 'experts').some((id) => !m.team.expertIds.includes(id) && !own.includes(userById(id)?.expert?.poleId))) fail(403, 'choisissez des experts de votre pôle')
     if (PREPARATION.has(m.state) && m.state !== 'attente_acompte') fail(409, 'les experts s’affectent une fois le devis accepté', 'QUOTE_REQUIRED')
     const ids = list(body.expertIds, 30, 60, 'experts'), people = ids.map((id) => { const u = userById(id); if (!u || u.role !== POLE_EXPERT || !usable(u)) fail(400, 'un des experts n’est plus disponible'); return u })
     if (!people.length) fail(400, 'choisissez au moins un expert')
@@ -30,7 +33,13 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
       deliverables: body.deliverables === undefined ? m.deliverables : list(body.deliverables, 40, 240, 'livrables'), dueDate: body.dueDate === undefined ? m.dueDate : day(body.dueDate, 'échéance'), priority: priority(body.priority, m.priority),
     }
     const before = m.team.expertIds, leadsBefore = polesOf(m), added = ids.filter((id) => !before.includes(id)), removed = before.filter((id) => !ids.includes(id))
+    const changed = !before.length || added.length || removed.length || primary !== m.team.primaryExpertId || poleId !== m.poleId, oldDue = m.dueDate
     Object.assign(m, values, { poleId, collaboratingPoleIds: partners, team: { expertIds: ids, primaryExpertId: primary }, reassignRequest: null })
+    if (!PREPARATION.has(m.state)) {
+      if (m.needsChoice === undefined) setChoice(m, isCreative(poleId))
+      if (oldDue !== m.dueDate) log(m, 'modification', 'Modification : échéance', user, { before: oldDue || '—', after: m.dueDate || '—', client: true })
+    }
+    if (!changed) return save('mission.assign', user, m, { experts: ids })
     if (removed.length) for (const t of db.missionTasks) if (t.missionId === m.id && !['validee', 'annulee'].includes(t.status)) t.assigneeIds = t.assigneeIds.filter((id) => !removed.includes(id))
     const names = (rows) => rows.map((id) => nameOf(userById(id))).join(', ')
     m.assignments.push({ at: nowIso(), by: user.id, byName: nameOf(user), expertIds: ids, primaryExpertId: primary, poleId, collaboratingPoleIds: partners, added, removed })
@@ -39,21 +48,21 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     if (m.state === 'a_planifier') move(m, 'experts_affectes', user)
     notify(added.map(userById), m, 'assigned', 'Nouvelle mission', `« ${m.title} » vous est confiée pour ${client(m)}.`, { important: true, role: 'Expert', assignedBy: nameOf(user), dueDate: m.dueDate })
     const touched = [...new Set([...added, ...removed].map((id) => userById(id)?.expert?.poleId))], fresh = polesOf(m).filter((id) => !leadsBefore.includes(id) || !before.length)
-    notify(poleLeads(m, [...touched, ...fresh, poleId]), m, 'team', before.length ? 'Équipe de mission modifiée' : 'Mission confiée à votre pôle', `« ${m.title} » (${client(m)}) : ${names(ids)}.`, { important: !before.length, role: 'Responsable de pôle', assignedBy: nameOf(user), dueDate: m.dueDate })
+    notify(poleLeads(m, [...touched, ...fresh, poleId]), m, 'team', before.length ? 'Équipe de mission modifiée' : 'Mission confiée à votre pôle', `« ${m.title} » (${client(m)}) : ${names(ids)}.`, { by: user, important: !before.length, role: 'Responsable de pôle', assignedBy: nameOf(user), dueDate: m.dueDate })
     notify(removed.map(userById), m, 'unassigned', 'Vous quittez une mission', `Vous n’êtes plus affecté à « ${m.title} ».`, { link: '/pole/missions' })
     save('mission.assign', user, m, { experts: ids })
   }
   function editMission(user, m, body) {
     requireOpen(m)
     const next = {}, read = {
-      title: (v) => text(v, 160, 'titre', true), description: (v) => text(v, 5000, 'description'), objectives: (v) => text(v, 3000, 'objectifs'), instructions: (v) => text(v, 5000, 'instructions'), validation: (v) => text(v, 1000, 'exigences'),
+      title: (v) => text(v, 160, 'titre', true), description: (v) => text(v, 5000, 'description'), objectives: (v) => text(v, 3000, 'objectifs'), instructions: (v) => text(v, 5000, 'instructions'), validation: (v) => text(v, 1000, 'exigences'), secondCheck: Boolean,
       deliverables: (v) => list(v, 40, 240, 'livrables'), priority: (v) => priority(v), dueDate: (v) => day(v, 'échéance'), weight: (v) => number(v, 'poids', { min: .1, max: 100, fallback: 1 }), finalizationRequired: Boolean,
       poleId: (v) => (v === null || poleById(v) ? v : fail(400, 'pôle inconnu')), collaboratingPoleIds: (v) => list(v, 10, 60, 'pôles').filter((id) => poleById(id)),
     }
     for (const key of Object.keys(read)) if (body[key] !== undefined) next[key] = read[key](body[key])
     if ('poleId' in next && !PREPARATION.has(m.state) && !next.poleId) fail(400, 'une mission garde toujours un pôle responsable')
     if (next.collaboratingPoleIds) next.collaboratingPoleIds = next.collaboratingPoleIds.filter((id) => id !== (next.poleId ?? m.poleId))
-    const labels = { title: 'titre', description: 'description', objectives: 'objectifs', instructions: 'instructions', deliverables: 'livrables attendus', priority: 'priorité', dueDate: 'échéance', weight: 'poids', finalizationRequired: 'finalisation', poleId: 'pôle', collaboratingPoleIds: 'pôles associés', validation: 'exigences' }
+    const labels = { title: 'titre', description: 'description', objectives: 'objectifs', instructions: 'instructions', deliverables: 'livrables attendus', priority: 'priorité', dueDate: 'échéance', weight: 'poids', finalizationRequired: 'finalisation', poleId: 'pôle', collaboratingPoleIds: 'pôles associés', validation: 'exigences', secondCheck: 'relecture par la direction' }
     const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(m[k]))
     if (!changed.length) return
     const show = (k, v) => (k === 'poleId' ? poleById(v)?.name : Array.isArray(v) ? v.map((x) => poleById(x)?.name || x).join(', ') : v === true ? 'oui' : v === false ? 'non' : v) || '—'
@@ -88,7 +97,54 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
   function start(user, m) {
     if (!['experts_affectes', 'planifiee'].includes(m.state)) return
     move(m, 'en_cours', user, '', { client: true }); m.startedAt ||= nowIso()
-    notify([...clients(m), ...crmOf(m)], m, 'started', 'Votre mission a commencé', `L’équipe travaille sur « ${m.title} ».`)
+    notify(clients(m), m, 'started', 'Votre mission a commencé', `L’équipe travaille sur « ${m.title} ».`)
+    notify([...managers(m.orgId), ...crmOf(m)], m, 'started', 'Mission démarrée', `« ${m.title} » (${client(m)}), ${experts(m).map(nameOf).join(', ')}${m.dueDate ? `, échéance ${longDate(m.dueDate)}` : ''}.`, { by: user })
+  }
+  /** Tâches proposées au démarrage : celles de la mission, sinon celles du modèle, sinon une par livrable attendu. */
+  function plannedTasks(m) {
+    const live = tasksOf(m).filter((t) => t.status !== 'annulee')
+    if (live.length) return live.map((t) => ({ id: t.id, title: t.title, assigneeId: t.assigneeIds[0] || null }))
+    const template = db.missionTemplates.find((t) => t.id === m.templateId)
+    if (template?.tasks?.length) return template.tasks.map((t) => ({ ...t }))
+    return (m.deliverables?.length ? m.deliverables : [m.title]).map((title) => ({ title: title.slice(0, 160) }))
+  }
+  /** Un seul geste pour commencer : l'expert, l'échéance et les tâches. Tout est vérifié avant la première écriture. */
+  function launch(user, m, role, body) {
+    if (m.state === 'en_cours' && m.startedAt) return
+    requireOpen(m)
+    if (PREPARATION.has(m.state)) fail(409, 'la mission démarre une fois le devis accepté et l’acompte confirmé', 'QUOTE_REQUIRED')
+    if (!READY.has(m.state)) fail(409, 'cette mission a déjà commencé', 'INVALID_TRANSITION')
+    const ids = list(body.expertIds ?? m.team.expertIds, 30, 60, 'experts'), primary = body.primaryExpertId || (ids.includes(m.team.primaryExpertId) ? m.team.primaryExpertId : ids[0])
+    if (!ids.length) fail(400, 'choisissez au moins un expert')
+    const dueDate = day(body.dueDate ?? m.dueDate, 'échéance', { future: true }) || fail(400, 'choisissez une échéance')
+    const planned = plannedTasks(m), source = body.tasks ?? planned
+    if (!Array.isArray(source) || source.length > 40) fail(400, 'tâches invalides')
+    const rows = source.map((t, i) => {
+      const title = text(t?.title, 160, `tâche ${i + 1}`, true), assigneeId = t?.assigneeId || primary
+      if (!ids.includes(assigneeId)) fail(400, 'une tâche se confie à un expert de l’équipe de la mission')
+      if (t?.id && !planned.some((x) => x.id === t.id)) fail(400, 'tâche introuvable')
+      return { id: t?.id || null, title, assigneeId, from: planned.findIndex((x) => !x.id && x.title === title) }
+    })
+    const already = m.team.expertIds
+    assign(user, m, role, { poleId: body.poleId, expertIds: ids, primaryExpertId: primary, dueDate, instructions: body.instructions })
+    setChoice(m, body.needsChoice ?? m.needsChoice)
+    if (typeof body.finalizationRequired === 'boolean') m.finalizationRequired = body.finalizationRequired
+    const now = nowIso(), created = new Map()
+    for (const t of tasksOf(m)) if (t.status !== 'annulee' && !rows.some((r) => r.id === t.id)) Object.assign(t, { status: 'annulee', updatedAt: now })
+    for (const r of rows) {
+      const old = r.id && db.missionTasks.find((t) => t.id === r.id)
+      if (old) { Object.assign(old, { title: r.title, assigneeIds: [...new Set([r.assigneeId, ...old.assigneeIds.slice(1)])].filter((id) => ids.includes(id)), dueDate: old.dueDate || dueDate, updatedAt: now }); continue }
+      const src = planned[r.from] || {}, expertPole = userById(r.assigneeId).expert?.poleId
+      const t = { id: newId('tsk'), missionId: m.id, orgId: m.orgId, parentId: null, poleId: polesOf(m).includes(src.poleId) ? src.poleId : polesOf(m).includes(expertPole) ? expertPole : m.poleId, title: r.title, description: src.description || '', instructions: '', criteria: '', assigneeIds: [r.assigneeId], status: 'a_faire', priority: m.priority, startDate: null, dueDate, estimateHours: src.estimateHours || null, weight: src.weight || 1, dependsOn: (src.dependsOn || []).map((n) => created.get(n)).filter(Boolean), progress: 0, time: [], createdAt: now, createdBy: user.id, updatedAt: now }
+      if (r.from >= 0) created.set(r.from, t.id)
+      db.missionTasks.push(t)
+    }
+    // Une tâche retirée ne doit plus en retenir une autre.
+    const live = new Set(tasksOf(m).filter((t) => t.status !== 'annulee').map((t) => t.id))
+    for (const t of tasksOf(m)) t.dependsOn = t.dependsOn.filter((id) => live.has(id))
+    start(user, m)
+    notify(ids.filter((id) => already.includes(id)).map(userById), m, 'planned', 'Mission démarrée', `Vous pouvez commencer « ${m.title} ».`, { by: user })
+    save('mission.launch', user, m, { experts: ids, tasks: rows.length })
   }
 
   /* ---------- Tâches ---------- */
@@ -104,7 +160,7 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     if (t.id && dependsOn.some((id) => reaches(id))) fail(400, 'ces dépendances tournent en boucle')
     const startDate = pick('startDate', (v) => day(v, 'début'), null), dueDate = pick('dueDate', (v) => day(v, 'échéance'), null)
     if (startDate && dueDate && startDate > dueDate) fail(400, 'l’échéance précède le début')
-    return { title: pick('title', (v) => text(v, 160, 'titre', true)) || fail(400, 'titre : à remplir'), description: pick('description', (v) => text(v, 2000, 'description'), ''), instructions: pick('instructions', (v) => text(v, 3000, 'consignes'), ''), criteria: pick('criteria', (v) => text(v, 2000, 'critères d’acceptation'), ''), poleId, assigneeIds, dependsOn, parentId, startDate, dueDate, priority: priority(body.priority, t.priority || 'normale'), estimateHours: pick('estimateHours', (v) => number(v, 'charge estimée', { max: 2000 }), null), weight: pick('weight', (v) => number(v, 'poids', { min: .1, max: 100, fallback: 1 }), 1) }
+    return { title: pick('title', (v) => text(v, 160, 'titre', true)) || fail(400, 'titre : à remplir'), description: pick('description', (v) => text(v, 2000, 'description'), ''), instructions: pick('instructions', (v) => text(v, 3000, 'consignes'), ''), criteria: pick('criteria', (v) => text(v, 2000, 'critères d’acceptation'), ''), poleId, assigneeIds, dependsOn, parentId, startDate, dueDate, priority: priority(body.priority, t.priority || 'normale'), estimateHours: pick('estimateHours', (v) => number(v, 'charge estimée', { max: 2000 }), null), weight: pick('weight', (v) => number(v, 'poids', { min: .1, max: 100, fallback: 1 }), 1), needsReview: pick('needsReview', Boolean, false) }
   }
   function saveTask(user, m, role, body, t) {
     requireOpen(m)
@@ -122,15 +178,10 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     save('mission.task.save', user, m, { task: t.id })
     return t
   }
-  function plan(user, m) {
-    if (m.state === 'planifiee') return
-    if (!tasksOf(m).some((t) => t.status !== 'annulee')) fail(409, 'ajoutez au moins une tâche avant de valider le plan')
-    move(m, 'planifiee', user)
-    notify(experts(m), m, 'planned', 'Plan de mission prêt', `Les tâches de « ${m.title} » sont organisées : vous pouvez commencer.`, { by: user })
-    save('mission.plan', user, m)
-  }
   function moveTask(t, to) { if (t.status !== to) { if (!canMoveTask(t.status, to)) fail(409, `action impossible : la tâche est « ${TASK_STATES[t.status]} »`, 'INVALID_TRANSITION'); t.status = to } }
   const depsLeft = (t) => t.dependsOn.map((id) => db.missionTasks.find((x) => x.id === id)).filter((d) => d && !['validee', 'annulee'].includes(d.status))
+  /** Prévient l'expert dont la tâche n'attend plus rien. */
+  const freeNext = (m, t) => { for (const next of tasksOf(m)) if (next.dependsOn.includes(t.id) && next.status === 'a_faire' && !depsLeft(next).length) notify(next.assigneeIds.map(userById), m, 'task_ready', 'Vous pouvez commencer', `${next.title} n’attend plus rien.`, { taskId: next.id }) }
   function taskAction(user, m, role, t, action, body) {
     requireOpen(m)
     const mine = role === 'expert' && t.assigneeIds.includes(user.id), leads = ['manager', 'lead', 'partner'].includes(role)
@@ -163,7 +214,14 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     } else if (action === 'submit') {
       byExpert()
       if (tasksOf(m).some((s) => s.parentId === t.id && !['validee', 'annulee'].includes(s.status))) fail(409, 'terminez d’abord les sous-tâches')
-      moveTask(t, 'a_valider'); t.progress = 95; t.submittedAt = now; t.submitNote = text(body.note, 2000, 'note'); log(m, 'tache', 'Tâche soumise', user, note)
+      const submitNote = text(body.note, 2000, 'note')
+      // Le contrôle du responsable porte sur les livrables. Une tâche ne passe par lui que s'il l'a demandé.
+      if (!t.needsReview) {
+        if (t.status === 'validee') return
+        moveTask(t, 'validee'); Object.assign(t, { progress: 100, submittedAt: now, completedAt: now, submitNote }); log(m, 'tache', 'Tâche terminée', user, note); freeNext(m, t)
+        t.updatedAt = now; return save('mission.task.submit', user, m, { task: t.id })
+      }
+      moveTask(t, 'a_valider'); t.progress = 95; t.submittedAt = now; t.submitNote = submitNote; log(m, 'tache', 'Tâche soumise', user, note)
       notify(leadsOf(), m, 'task_review', 'Tâche à valider', `${t.title} (« ${m.title} »), par ${nameOf(user)}.`, { taskId: t.id })
     } else if (action === 'review') {
       byLead()
@@ -175,7 +233,7 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
       if (ok) { t.progress = 100; t.completedAt = now } else t.progress = 80
       log(m, 'validation_interne', ok ? 'Tâche validée' : 'Corrections demandées sur une tâche', user, { ...note, note: comment ? `${t.title} : ${comment}` : t.title })
       notify(t.assigneeIds.map(userById), m, ok ? 'task_approved' : 'task_corrections', ok ? 'Tâche validée' : 'Corrections demandées', `${t.title}${comment ? ` : ${comment}` : ''}`, { taskId: t.id })
-      if (ok) for (const next of tasksOf(m)) if (next.dependsOn.includes(t.id) && next.status === 'a_faire' && !depsLeft(next).length) notify(next.assigneeIds.map(userById), m, 'task_ready', 'Vous pouvez commencer', `${next.title} n’attend plus rien.`, { taskId: next.id })
+      if (ok) freeNext(m, t)
     } else if (action === 'cancel') {
       byLead(); moveTask(t, 'annulee'); log(m, 'tache', 'Tâche annulée', user, note)
     } else fail(404, 'action inconnue')
@@ -186,11 +244,11 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
   const deliverablesOf = (m) => db.missionDeliverables.filter((d) => d.missionId === m.id)
   const fileOf = (m, id, purposes = ['work']) => db.missionFiles.find((f) => f.id === id && f.missionId === m.id && purposes.includes(f.purpose)) || fail(400, 'fichier introuvable dans cette mission')
   const currentFinals = (m) => deliverablesOf(m).filter((d) => d.slot === 'FINAL' && !['remplace', 'retire'].includes(d.status))
-  const finalOpen = (m) => m.phase === 'final' && ['finalisation', 'corrections_internes', 'corrections_client'].includes(m.state)
+  const finalOpen = (m) => m.phase === 'final' && ['experts_affectes', 'planifiee', 'en_cours', 'finalisation', 'corrections_internes', 'corrections_client'].includes(m.state)
   function saveDeliverable(user, m, body) {
     requireOpen(m)
     const slot = body.slot, old = body.replaces ? deliverablesOf(m).find((d) => d.id === body.replaces && d.slot === slot && !['remplace', 'retire'].includes(d.status)) || fail(404, 'livrable introuvable') : null
-    if (slot === 'FINAL') { if (!finalOpen(m)) fail(409, 'les livrables finaux s’ajoutent après le choix du client') } else if (!SLOTS.includes(slot)) fail(400, 'proposition invalide')
+    if (slot === 'FINAL') { if (!finalOpen(m)) fail(409, m.phase === 'final' ? 'les livrables ne sont pas modifiables à cette étape' : 'les livrables finaux s’ajoutent après le choix du client') } else if (!SLOTS.includes(slot)) fail(400, 'proposition invalide')
     const draft = slot === 'FINAL' ? null : openDraft(user, m, slot)
     if (old && draft && !draft.deliverableIds.includes(old.id)) fail(409, 'ce livrable a déjà une version plus récente')
     if (Boolean(body.fileId) === Boolean(body.url)) fail(400, 'ajoutez un fichier ou un lien')
@@ -199,11 +257,12 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
       id: newId('liv'), key: old?.key || newId('lk'), version: (old?.version || 0) + 1, missionId: m.id, orgId: m.orgId, slot, title: text(body.title ?? old?.title, 160, 'titre du livrable', true), description: text(body.description ?? old?.description, 2000, 'description'),
       fileId: file?.id || null, url: body.url ? safeUrl(body.url) : null, taskId: body.taskId && tasksOf(m).some((t) => t.id === body.taskId) ? body.taskId : old?.taskId || null, status: 'brouillon', uploadedBy: user.id, uploadedByName: nameOf(user), createdAt: nowIso(),
     }
+    if (slot === 'FINAL') start(user, m)
     db.missionDeliverables.push(d)
     // Une version déjà soumise ou publiée reste dans l'historique ; un simple brouillon est remplacé.
     if (old && (slot === 'FINAL' || old.status === 'brouillon')) old.status = 'remplace'
     if (draft) { draft.deliverableIds = old ? draft.deliverableIds.map((id) => (id === old.id ? d.id : id)) : [...draft.deliverableIds, d.id]; draft.updatedAt = nowIso() }
-    log(m, 'livrable', old ? 'Nouvelle version d’un livrable' : 'Livrable ajouté', user, { note: `${d.title} v${d.version} (${slot === 'FINAL' ? 'final' : `proposition ${slot}`})`, entity: d.id })
+    log(m, 'livrable', old ? 'Nouvelle version d’un livrable' : 'Livrable ajouté', user, { note: `${d.title} v${d.version} (${slot === 'FINAL' ? (m.needsChoice ? 'final' : 'livrable') : `proposition ${slot}`})`, entity: d.id })
     save('mission.deliverable.add', user, m, { deliverable: d.id })
     return d
   }
@@ -304,8 +363,8 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
       if (ok && body.complete !== true) fail(400, 'confirmez que tous les livrables attendus sont présents', 'DELIVERABLES_INCOMPLETE')
       ;(m.finalReviews ||= []).push(entry)
       for (const d of currentFinals(m)) if (d.status === 'soumis') { d.status = ok ? 'approuve' : 'corrections'; (d.reviews ||= []).push(entry) }
-      log(m, 'validation_interne', ok ? 'Livrables finaux approuvés' : 'Corrections demandées sur les livrables', user, { note: comment })
-      return afterReview(user, m, ok, comment, 'les livrables finaux', ok)
+      log(m, 'validation_interne', ok ? 'Livrables approuvés' : 'Corrections demandées sur les livrables', user, { note: comment })
+      return afterReview(user, m, ok, comment, 'les livrables', ok)
     }
     const p = SLOTS.includes(body.slot) ? latest(m, body.slot) : null
     if (!p || p.id !== body.versionId) fail(409, 'une version plus récente existe : rechargez la page', 'STALE_VERSION')
@@ -318,8 +377,10 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
   function afterReview(user, m, ok, comment, what, ready) {
     if (!ok) { move(m, 'corrections_internes', user, comment); notify(experts(m), m, 'corrections', 'Corrections demandées', `« ${m.title} », ${what} : ${comment}`, { by: user }) }
     else {
+      // Un seul contrôle : l'accord du responsable publie. La direction ne relit que si elle l'a demandé sur cette mission.
+      if (ready && !m.secondCheck) { release(user, m); return save('mission.review', user, m, { decision: 'approve', published: true }) }
       notify(experts(m), m, 'approved', 'Travail approuvé', `« ${m.title} » : ${what}.`, { by: user })
-      if (ready) { move(m, 'attente_publication', user); notify(managers(m.orgId), m, 'ready_to_publish', 'Prêt à publier', `« ${m.title} » (${client(m)}) : ${m.phase === 'final' ? 'les livrables finaux ont' : 'les deux propositions ont'} passé le contrôle qualité.`, { by: user }) }
+      if (ready) { move(m, 'attente_publication', user); notify(managers(m.orgId), m, 'ready_to_publish', 'Prêt à publier', `« ${m.title} » (${client(m)}) : ${m.phase === 'final' ? 'les livrables ont' : 'les deux propositions ont'} passé le contrôle qualité.`, { by: user }) }
     }
     save('mission.review', user, m, { decision: ok ? 'approve' : 'corrections' })
   }
@@ -340,19 +401,21 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
       return save('mission.publication.corrections', user, m)
     }
     if (body.decision !== 'publish') fail(400, 'décision invalide')
-    const again = Boolean(m.correctionRound), final = m.phase === 'final'
+    if (typeof body.finalizationRequired === 'boolean' && m.phase !== 'final') m.finalizationRequired = body.finalizationRequired
+    release(user, m)
+    save('mission.publish', user, m, { phase: m.phase })
+  }
+  /** Mise à disposition du client : statuts, historique et notifications. */
+  function release(user, m) {
+    const now = nowIso(), again = Boolean(m.correctionRound), final = m.phase === 'final'
     const mark = (d) => { if (!['publie', 'valide'].includes(d.status)) { d.status = 'publie'; d.publishedAt = now } }
     if (final) currentFinals(m).forEach(mark)
-    else {
-      if (typeof body.finalizationRequired === 'boolean') m.finalizationRequired = body.finalizationRequired
-      for (const s of SLOTS) { const p = latest(m, s); if (p.status === 'approuvee') { p.status = 'publiee'; p.publishedAt = now; p.publishedBy = user.id; for (const id of p.deliverableIds) mark(db.missionDeliverables.find((x) => x.id === id)) } }
-    }
+    else for (const s of SLOTS) { const p = latest(m, s); if (p.status === 'approuvee') { p.status = 'publiee'; p.publishedAt = now; p.publishedBy = user.id; for (const id of p.deliverableIds) mark(db.missionDeliverables.find((x) => x.id === id)) } }
     move(m, 'attente_client', user)
-    log(m, 'publication', final ? 'Livrables finaux publiés' : again ? 'Propositions révisées publiées' : 'Propositions publiées', user, { client: true })
-    const [title, message] = final ? ['Vos livrables sont prêts', `Les livrables finaux de « ${m.title} » attendent votre validation.`] : again ? ['Propositions mises à jour', `Vos corrections sont prises en compte pour « ${m.title} ».`] : ['Vos propositions sont prêtes', 'Deux propositions sont disponibles pour votre mission.']
+    log(m, 'publication', final ? 'Livrables publiés' : again ? 'Propositions révisées publiées' : 'Propositions publiées', user, { client: true })
+    const [title, message] = final ? ['Vos livrables sont prêts', `Les livrables de « ${m.title} » attendent votre validation.`] : again ? ['Propositions mises à jour', `Vos corrections sont prises en compte pour « ${m.title} ».`] : ['Vos propositions sont prêtes', 'Deux propositions sont disponibles pour votre mission.']
     notify(clients(m), m, final ? 'final_published' : 'proposals_published', title, message, { important: true, kind: 'client' })
-    notify([...crmOf(m), ...experts(m), ...poleLeads(m)], m, 'published', 'Publié au client', `« ${m.title} » attend la réponse de ${client(m)}.`)
-    save('mission.publish', user, m, { phase: m.phase })
+    notify([...managers(m.orgId), ...crmOf(m), ...experts(m), ...poleLeads(m)], m, 'published', 'Publié au client', `« ${m.title} » attend la réponse de ${client(m)}.`, { by: user })
   }
 
   /* ---------- Client ---------- */
@@ -429,20 +492,20 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
   function requireFinalization(user, m) {
     if (m.state === 'finalisation') return
     requireOpen(m); move(m, 'finalisation', user); m.finalizationRequired = true
-    notify([...experts(m), ...poleLeads(m), ...clients(m)], m, 'finalization', 'Finalisation nécessaire', `« ${m.title} » : l’équipe termine les livrables.`)
+    notify([...experts(m), ...poleLeads(m), ...clients(m)], m, 'finalization', 'Finalisation nécessaire', `« ${m.title} » : l’équipe termine les livrables.`, { by: user })
     save('mission.finalization', user, m)
   }
   function submitFinal(user, m) {
     requireOpen(m)
-    if (m.phase !== 'final' || !finalOpen(m)) { if (m.state === 'validation_interne') return; fail(409, 'les livrables finaux ne s’envoient pas à cette étape', 'INVALID_TRANSITION') }
+    if (m.phase !== 'final' || !finalOpen(m)) { if (m.state === 'validation_interne') return; fail(409, 'les livrables ne s’envoient pas à cette étape', 'INVALID_TRANSITION') }
     const rows = currentFinals(m)
-    if (!rows.length) fail(409, 'ajoutez les livrables finaux avant d’envoyer', 'DELIVERABLES_INCOMPLETE')
+    if (!rows.length) fail(409, 'ajoutez au moins un livrable avant d’envoyer', 'DELIVERABLES_INCOMPLETE')
     const stale = rows.filter((d) => d.status === 'corrections')
     if (stale.length && !rows.some((d) => d.status === 'brouillon')) fail(409, 'déposez au moins une version corrigée', 'DELIVERABLES_INCOMPLETE')
     if (openFeedback(m).length) fail(409, 'répondez d’abord à chaque retour du client', 'FEEDBACK_OPEN')
     for (const d of rows) if (['brouillon', 'corrections'].includes(d.status)) d.status = 'soumis'
-    move(m, 'validation_interne', user, 'Livrables finaux')
-    notify([...poleLeads(m, [m.poleId]), ...managers(m.orgId)], m, 'final_submitted', 'Livrables finaux à contrôler', `« ${m.title} » (${client(m)}).`, { by: user })
+    move(m, 'validation_interne', user, 'Livrables')
+    notify([...poleLeads(m, [m.poleId]), ...managers(m.orgId)], m, 'final_submitted', 'Livrables à contrôler', `« ${m.title} » (${client(m)}).`, { by: user })
     save('mission.final.submit', user, m)
   }
   function approve(user, m, body) {
@@ -454,17 +517,17 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     const p = db.missionProposals.find((x) => x.id === m.selectedVersionId), finals = direct ? p.deliverableIds.map((id) => db.missionDeliverables.find((d) => d.id === id)) : currentFinals(m), now = nowIso()
     if (!finals.length || finals.some((d) => d.status !== 'publie')) fail(409, 'tous les livrables ne sont pas publiés', 'DELIVERABLES_INCOMPLETE')
     for (const d of finals) d.status = 'valide'
-    p.status = 'validee'
-    m.approval = { byUserId: user.id, byName: nameOf(user), at: now, slot: p.slot, proposalId: p.id, proposalVersion: p.version, deliverableIds: finals.map((d) => d.id) }
+    if (p) p.status = 'validee'
+    m.approval = { byUserId: user.id, byName: nameOf(user), at: now, slot: p?.slot || null, proposalId: p?.id || null, proposalVersion: p?.version || null, deliverableIds: finals.map((d) => d.id) }
     move(m, 'terminee', user, '', {}); m.completedAt = now
-    log(m, 'cloture', 'Livrables validés, mission terminée', user, { note: `Proposition ${p.slot} v${p.version}, ${finals.length} livrable(s)`, client: true })
+    log(m, 'cloture', 'Livrables validés, mission terminée', user, { note: `${p ? `Proposition ${p.slot} v${p.version}, ` : ''}${finals.length} livrable(s)`, client: true })
     const f = quotes.finance(m)
     notify([...experts(m), ...poleLeads(m), ...crmOf(m), ...ctx.commercialOf(m)], m, 'completed', 'Mission terminée', `${client(m)} a validé « ${m.title} ».`)
     notify(managers(m.orgId), m, 'completed', 'Mission terminée', `${client(m)} a validé « ${m.title} ».${f?.remaining ? ` Reste à payer : ${String(f.remaining).replace('.', ',')} MAD.` : ''}`)
     notify(clients(m), m, 'completed', 'Mission terminée', `« ${m.title} » est clôturée. Vos livrables restent disponibles.`)
     const need = m.needId && db.needs.find((n) => n.id === m.needId)
     if (need) { need.status = 'cloture'; need.updatedAt = now; (need.timeline ||= []).push({ at: now, label: 'Mission terminée et validée par le client' }) }
-    save('mission.client.approve', user, m, { proposal: p.id, deliverables: finals.length })
+    save('mission.client.approve', user, m, { proposal: p?.id || null, deliverables: finals.length })
   }
   function satisfaction(user, m, body) {
     if (m.state !== 'terminee') fail(409, 'votre avis se donne une fois la mission terminée')
@@ -494,5 +557,5 @@ export function createWork(ctx, { saveDb, audit, quotes }) {
     notify(managers(m.orgId), m, 'reassign_requested', 'Réaffectation demandée', `« ${m.title} », ${nameOf(user)} : ${m.reassignRequest.note}`)
     save('mission.reassign.request', user, m)
   }
-  return { assign, editMission, pause, resume, start, tasksOf, saveTask, plan, taskAction, depsLeft, deliverablesOf, currentFinals, finalOpen, saveDeliverable, removeDeliverable, versionsOf, latest, published, missing, canReview, saveProposal, submitProposals, review, publish, feedback, addressFeedback, outOfScope, select, requireFinalization, submitFinal, approve, satisfaction, comment, requestReassign, openFeedback }
+  return { assign, launch, plannedTasks, editMission, pause, resume, tasksOf, saveTask, taskAction, depsLeft, deliverablesOf, currentFinals, finalOpen, saveDeliverable, removeDeliverable, versionsOf, latest, published, missing, canReview, saveProposal, submitProposals, review, publish, feedback, addressFeedback, outOfScope, select, requireFinalization, submitFinal, approve, satisfaction, comment, requestReassign, openFeedback }
 }

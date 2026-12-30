@@ -1,4 +1,4 @@
-import { POLE_EXPERT, POLE_MANAGER, POLE_ROLES } from './catalog.mjs'
+import { POLE_EXPERT, POLE_MANAGER, POLE_ROLES, isCreative } from './catalog.mjs'
 import { CLOSED, STATES } from './states.mjs'
 import { day, fail, list, newId, nowIso, number, priority, text } from './context.mjs'
 
@@ -122,7 +122,7 @@ export function createPoles(ctx, { saveDb, audit, createInvitation, sendInvitati
     return {
       title: pick('title', (v) => text(v, 160, 'titre', true)) || fail(400, 'titre : à remplir'), description: pick('description', (v) => text(v, 2000, 'description'), ''), objectives: pick('objectives', (v) => text(v, 2000, 'objectifs'), ''), poleId,
       expertise: pick('expertise', (v) => list(v, 20, 120, 'expertises'), []), deliverables: pick('deliverables', (v) => list(v, 40, 240, 'livrables'), []), durationDays: pick('durationDays', (v) => number(v, 'durée', { min: 1, max: 1000 }), null),
-      priority: priority(body.priority, current.priority || 'normale'), validation: pick('validation', (v) => text(v, 1000, 'exigences de validation'), ''), tasks, weight: pick('weight', (v) => number(v, 'poids', { min: .1, max: 100, fallback: 1 }), 1),
+      priority: priority(body.priority, current.priority || 'normale'), validation: pick('validation', (v) => text(v, 1000, 'exigences de validation'), ''), tasks, weight: pick('weight', (v) => number(v, 'poids', { min: .1, max: 100, fallback: 1 }), 1), needsChoice: pick('needsChoice', Boolean, isCreative(poleId)),
       finalizationRequired: pick('finalizationRequired', Boolean, true), offerCodes: pick('offerCodes', (v) => list(v, 3, 20, 'offres').map((c) => (OFFER_CODES.includes(c) ? c : fail(400, 'offre inconnue'))), []),
     }
   }
@@ -146,7 +146,7 @@ export function createPoles(ctx, { saveDb, audit, createInvitation, sendInvitati
       if (existing.some((m) => m.templateId === t.id)) continue
       const m = {
         id: newId('mis'), orgId: offer.orgId, source: 'OFFER', offerRecordId: offer.id, offerCode: code, templateId: t.id, axisKey: t.axisKey || t.id, title: t.title, description: t.description, objectives: t.objectives || '', expertise: [...(t.expertise || [])],
-        contentStatus: t.contentStatus, state: 'a_planifier', status: 'a_faire', phase: 'propositions', poleId: t.poleId, collaboratingPoleIds: [...new Set((t.tasks || []).map((x) => x.poleId).filter((id) => id && id !== t.poleId))],
+        contentStatus: t.contentStatus, state: 'a_planifier', status: 'a_faire', needsChoice: t.needsChoice === true, phase: t.needsChoice === true ? 'propositions' : 'final', poleId: t.poleId, collaboratingPoleIds: [...new Set((t.tasks || []).map((x) => x.poleId).filter((id) => id && id !== t.poleId))],
         team: { expertIds: [], primaryExpertId: null }, assignments: [], priority: t.priority, weight: t.weight || 1, dueDate: t.durationDays ? new Date(Date.now() + t.durationDays * 86400000).toISOString().slice(0, 10) : null, durationDays: t.durationDays || null,
         assignedConciergeId: offer.acceptedByConciergeId || null, instructions: '', validation: t.validation || '', deliverables: [...(t.deliverables || [])], documents: [], clientFeedback: null, finalizationRequired: t.finalizationRequired !== false, order, createdAt: now, updatedAt: now, stateSince: now, completedAt: null,
       }
@@ -158,8 +158,11 @@ export function createPoles(ctx, { saveDb, audit, createInvitation, sendInvitati
     offer.missionsGeneratedAt = now
     if (created.length && !silent) {
       const sample = created[0], titles = created.map((m) => m.title).join(', ')
-      notify([...ctx.managers(offer.orgId), ...ctx.crmOf(sample)], sample, 'generated', 'Missions à planifier', `${ctx.orgById(offer.orgId)?.name || ''} : ${created.length} mission(s) créée(s) avec l’offre ${code}. ${titles}.`)
-      for (const m of created) notify(ctx.poleLeads(m), m, 'department', 'Nouvelle mission pour votre pôle', `${ctx.orgById(m.orgId)?.name || ''} : « ${m.title} ». Les experts seront affectés par la direction.`)
+      notify([...ctx.managers(offer.orgId), ...ctx.crmOf(sample)], sample, 'generated', 'Nouvelles missions', `${ctx.orgById(offer.orgId)?.name || ''} : ${created.length} mission(s) créée(s) avec l’offre ${code}. ${titles}.`)
+      for (const m of created) notify(ctx.poleLeads(m), m, 'department', 'Nouvelle mission pour votre pôle', `${ctx.orgById(m.orgId)?.name || ''} : « ${m.title} ». Choisissez l’expert, puis démarrez la mission.`, { important: true, role: 'Responsable de pôle' })
+      // Un pôle sans responsable ne peut pas démarrer seul : la direction le sait tout de suite.
+      const alone = created.filter((m) => !ctx.poleLeads(m, [m.poleId]).length)
+      if (alone.length) notify(ctx.managers(offer.orgId), alone[0], 'no_lead', 'Missions sans responsable de pôle', `Démarrez-les vous-même ou nommez un responsable : ${alone.map((m) => m.title).join(', ')}.`)
       notify(ctx.clients(sample), sample, 'available', 'Vos missions sont disponibles', `${created.length} mission(s) de votre offre ${code} sont ouvertes dans votre espace.`, { link: '/app/missions' })
     }
     return [...existing, ...created]

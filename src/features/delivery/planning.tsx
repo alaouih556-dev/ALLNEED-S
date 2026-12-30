@@ -10,7 +10,7 @@ import { CLOSED, PREPARATION, TASK_TONE, useBase, type Member, type MissionRow, 
 
 type View = 'calendrier' | 'liste' | 'kanban' | 'chronologie' | 'charge'
 const iso = (d: Date) => d.toLocaleDateString('sv-SE')
-const COLUMNS = [['a_faire', 'À faire'], ['en_cours', 'En cours'], ['bloquee', 'Bloquées'], ['a_valider', 'À valider'], ['corrections', 'Corrections'], ['validee', 'Validées']] as const
+const COLUMNS = [['a_faire', 'À faire'], ['en_cours', 'En cours'], ['bloquee', 'Bloquées'], ['a_valider', 'À valider'], ['corrections', 'Corrections'], ['validee', 'Terminées']] as const
 
 /** Planning commun : mêmes tâches et mêmes missions, vues de cinq façons. */
 export function Planning({ tasks, missions, team }: { tasks: Task[]; missions: MissionRow[]; team?: Member[] }) {

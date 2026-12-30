@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Checkbox, Field, Input, Modal, Select, Tabs, Text
 import { useApiResource } from '@/lib/useApiResource'
 import { dateTime, dayShort, errorText, localDay, mad, newKey } from '@/features/journey/core'
 import { cn } from '@/lib/utils'
-import { Bar, Bullets, DateField, Facts, FileLine, KIND_LABEL, Problem, Prose, ReasonModal, Timeline, UploadButton } from './bits'
+import { Bar, Bullets, DateField, Facts, FileLine, KIND_LABEL, Problem, Prose, ReasonModal, Steps, Timeline, UploadButton } from './bits'
 import { API, call, clientTone, lines, nb, uploadFile, useMission, type Act, type ClientHome, type ClientMission, type Deliverable, type FileRef, type Proposal } from './core'
 import { CompareTable, DeliverableGrid, Lightbox, ProposalView } from './media'
 import { FEEDBACK_STATUS, openFile } from './mission'
@@ -15,6 +15,8 @@ import { FinancePanel, QuoteHistory, QuoteView } from './quotes'
 
 /** Ce que le client doit faire, en une phrase. */
 const TODO: Record<string, string> = { attente_infos: 'Nous avons besoin d’une précision de votre part', devis_disponible: 'Lisez votre devis et répondez', attente_acompte: 'Réglez l’acompte pour lancer la mission', propositions: 'Comparez les deux propositions et choisissez', livrables: 'Vérifiez vos livrables et validez' }
+/** Ce que fait l'équipe quand rien n'attend le client. */
+const TEAM: Record<number, string> = { 1: 'Votre équipe prépare la mission', 2: 'Votre équipe travaille sur la mission', 4: 'Mission terminée' }
 const CLOSED = ['terminee', 'annulee']
 
 export function ClientMissions() {
@@ -45,7 +47,7 @@ function Cards({ rows, empty }: { rows: ClientMission[]; empty: string }) {
       <li key={m.id}><Link to={`/app/missions/${m.id}` as never} className="grid gap-x-6 gap-y-3 px-5 py-5 transition hover:bg-ink-50 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] lg:items-center">
         <div className="min-w-0"><h3 className="font-display text-lg font-bold text-ink-950">{m.title}</h3><p className="mt-0.5 line-clamp-2 text-sm text-ink-600">{m.description}</p>{m.poles.length ? <p className="mt-1 text-xs text-ink-500">{m.poles.join(', ')}</p> : null}</div>
         <div><span className="flex flex-wrap gap-1.5"><Badge tone={clientTone(m.status)}>{m.statusLabel}</Badge>{m.paused ? <Badge>En pause</Badge> : null}{m.quote ? <Badge>{`Devis : ${mad(m.quote.total)}`}</Badge> : null}</span>{m.deliverableKinds?.length ? <p className="mt-2 text-xs text-ink-600">{`Livrables : ${m.deliverableKinds.map((k) => KIND_LABEL[k]).join(', ')}`}</p> : null}</div>
-        <div><Bar value={m.progress} /><p className="mt-1 text-xs text-ink-500">{m.completedAt ? `Terminée le ${dayShort(m.completedAt)}` : m.dueDate ? `Échéance : ${dayShort(m.dueDate)}` : `Mise à jour le ${dayShort(m.updatedAt)}`}</p></div>
+        <div><Steps compact step={m.step} /><p className="mt-1 text-xs text-ink-500">{m.completedAt ? `Terminée le ${dayShort(m.completedAt)}` : m.dueDate ? `Échéance : ${dayShort(m.dueDate)}` : `Mise à jour le ${dayShort(m.updatedAt)}`}</p></div>
       </Link></li>
     ))}</ul>
   )
@@ -82,13 +84,13 @@ export function ClientMissionPage({ id }: { id: string }) {
   if (loading && !m) return <LoadingRows count={6} />
   if (!m) return <div className="space-y-4">{back}<Alert tone="warning" title="Cette mission n’est pas accessible">{error}</Alert></div>
   const p: P = { m, act, busy, error: actionError }, c = m.can!, proposals = m.proposals ?? [], finals = m.finals ?? [], quotes = m.quotes ?? []
-  const tabs = [{ value: 'suivi', label: 'Suivi', show: true }, { value: 'devis', label: 'Devis et paiement', show: quotes.length > 0 }, { value: 'propositions', label: 'Propositions', show: proposals.length > 0 }, { value: 'livrables', label: 'Livrables finaux', show: finals.length > 0 }, { value: 'retours', label: 'Mes retours', show: Boolean(m.feedback?.length) }, { value: 'echanges', label: 'Échanges', show: true }, { value: 'historique', label: 'Historique', show: true }].filter((t) => t.show)
+  const tabs = [{ value: 'suivi', label: 'Suivi', show: true }, { value: 'devis', label: 'Devis et paiement', show: quotes.length > 0 }, { value: 'propositions', label: 'Propositions', show: proposals.length > 0 }, { value: 'livrables', label: 'Livrables', show: finals.length > 0 }, { value: 'retours', label: 'Mes retours', show: Boolean(m.feedback?.length) }, { value: 'echanges', label: 'Échanges', show: true }, { value: 'historique', label: 'Historique', show: true }].filter((t) => t.show)
   const auto = ['devis_disponible', 'attente_acompte'].includes(m.status) ? 'devis' : finals.length && m.phase === 'final' ? 'livrables' : proposals.length ? 'propositions' : 'suivi', current = tabs.some((t) => t.value === tab) ? tab : auto
   return (
     <div className="space-y-5">
       {back}
       <PageHeader title={m.title} description={[m.offerName ? `Offre ${m.offerName}` : 'Mission personnalisée', ...m.poles].join(' · ')} />
-      <Panel><div className="grid gap-4 p-5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:items-center"><div><Badge tone={clientTone(m.status)}>{m.statusLabel}</Badge>{m.paused ? <Badge className="ml-2">En pause</Badge> : null}{TODO[m.status] ? <p className="mt-2 font-display text-xl font-bold text-ink-950">{TODO[m.status]}</p> : null}{TODO[m.status] && !c.decide ? <p className="mt-1 text-sm text-ink-600">Les décisions reviennent au dirigeant de l’entreprise. Vous pouvez lire et commenter.</p> : null}</div><div><Bar value={m.progress} /><p className="mt-1 text-xs text-ink-500">{m.dueDate ? `Échéance : ${dayShort(m.dueDate)}` : 'Échéance à définir'}</p></div></div></Panel>
+      <Panel><div className="space-y-5 p-5"><Steps step={m.step} /><div><p className="font-display text-xl font-bold text-ink-950">{TODO[m.status] ?? TEAM[m.step] ?? m.statusLabel}</p>{TODO[m.status] ? <p className="mt-1 text-sm text-ink-600">{c.decide ? 'C’est à vous d’agir.' : 'Les décisions reviennent au dirigeant de l’entreprise. Vous pouvez lire et commenter.'}</p> : m.waiting === 'team' ? <p className="mt-1 text-sm text-ink-600">Rien à faire de votre côté. Vous êtes prévenu dès que c’est prêt.</p> : null}<span className="mt-3 flex flex-wrap items-center gap-1.5"><Badge tone={clientTone(m.status)}>{m.statusLabel}</Badge>{m.paused ? <Badge>En pause</Badge> : null}<span className="text-xs text-ink-600">{m.dueDate ? `Échéance : ${dayShort(m.dueDate)}` : 'Échéance à définir'}</span></span></div></div></Panel>
       <Problem text={actionError} />
       {m.infoRequest ? <InfoAnswer {...p} refresh={refresh} /> : null}
       {m.status === 'terminee' ? <Rating {...p} /> : null}
@@ -97,7 +99,7 @@ export function ClientMissionPage({ id }: { id: string }) {
       {current === 'devis' ? <Quote {...p} /> : null}
       {current === 'propositions' ? <Choice {...p} /> : null}
       {current === 'livrables' ? <FinalReview {...p} /> : null}
-      {current === 'retours' ? <Panel><ul className="divide-y divide-ink-100">{m.feedback!.map((f) => <li key={f.id} className="space-y-1.5 px-5 py-4 text-sm"><p className="flex flex-wrap items-center gap-2"><Badge tone={FEEDBACK_STATUS[f.status].tone}>{f.status === 'ouvert' ? 'En cours' : FEEDBACK_STATUS[f.status].label}</Badge><span className="text-xs text-ink-500">{[f.slot === 'FINAL' ? 'Livrables finaux' : `Proposition ${f.slot} v${f.version}`, f.deliverableTitle, dateTime(f.at)].filter(Boolean).join(' · ')}</span></p><p className="max-w-prose whitespace-pre-line text-ink-900" data-no-translate>{f.text}</p>{f.response ? <p className="max-w-prose whitespace-pre-line text-ink-600" data-no-translate>{`ALLNEEDS : ${f.response}`}</p> : null}{f.extraMissionId ? <Link to={`/app/missions/${f.extraMissionId}` as never} className="text-xs font-semibold text-brand-700">Voir la demande complémentaire</Link> : null}</li>)}</ul></Panel> : null}
+      {current === 'retours' ? <Panel><ul className="divide-y divide-ink-100">{m.feedback!.map((f) => <li key={f.id} className="space-y-1.5 px-5 py-4 text-sm"><p className="flex flex-wrap items-center gap-2"><Badge tone={FEEDBACK_STATUS[f.status].tone}>{f.status === 'ouvert' ? 'En cours' : FEEDBACK_STATUS[f.status].label}</Badge><span className="text-xs text-ink-500">{[f.slot === 'FINAL' ? 'Livrables' : `Proposition ${f.slot} v${f.version}`, f.deliverableTitle, dateTime(f.at)].filter(Boolean).join(' · ')}</span></p><p className="max-w-prose whitespace-pre-line text-ink-900" data-no-translate>{f.text}</p>{f.response ? <p className="max-w-prose whitespace-pre-line text-ink-600" data-no-translate>{`ALLNEEDS : ${f.response}`}</p> : null}{f.extraMissionId ? <Link to={`/app/missions/${f.extraMissionId}` as never} className="text-xs font-semibold text-brand-700">Voir la demande complémentaire</Link> : null}</li>)}</ul></Panel> : null}
       {current === 'echanges' ? <Messages {...p} /> : null}
       {current === 'historique' ? <Panel><Timeline events={m.events ?? []} /></Panel> : null}
     </div>
@@ -163,7 +165,7 @@ function FinalReview({ m, act, busy }: P) {
   const [target, setTarget] = useState<Deliverable | 'all' | null>(null), can = m.can!
   return (
     <div className="space-y-5">
-      <Panel title="Livrables finaux" description={m.approval ? `Validés par ${m.approval.byName} · ${dateTime(m.approval.at)}` : undefined}><div className="p-5"><DeliverableGrid items={m.finals!} action={can.feedback && m.phase === 'final' ? (d) => <Button size="sm" variant="ghost" onClick={() => setTarget(d)}>Demander une correction</Button> : undefined} /></div></Panel>
+      <Panel title="Vos livrables" description={m.approval ? `Validés par ${m.approval.byName} · ${dateTime(m.approval.at)}` : undefined}><div className="p-5"><DeliverableGrid items={m.finals!} action={can.feedback && m.phase === 'final' ? (d) => <Button size="sm" variant="ghost" onClick={() => setTarget(d)}>Demander une correction</Button> : undefined} /></div></Panel>
       {can.approve ? <Approve m={m} act={act} busy={busy} items={m.finals!} onCorrections={() => setTarget('all')} /> : null}
       {target ? <ReasonModal title={target === 'all' ? 'Demander des corrections' : target.title} label="Que faut-il corriger ?" submit="Envoyer" onClose={() => setTarget(null)} onSubmit={(text) => act('feedback', { items: [{ slot: 'FINAL', text, ...(target === 'all' ? {} : { deliverableId: target.id }) }] })} /> : null}
     </div>

@@ -1,7 +1,10 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { QUESTIONNAIRES } from './diagnostic-questions.mjs'
 import { buildReport } from './diagnostic-report.mjs'
-import { sectorLabel } from './sectors.mjs'
+import { DOMAINS } from './diagnostic/build.mjs'
+import { createQuestionnaires, activitiesOf, allStrings } from './diagnostic/registry.mjs'
+import { createDiagnosticSession, isV2, publicReport } from './diagnostic/session.mjs'
+import { resolveSector, sectorLabel } from './sectors.mjs'
+import { cleanFileName } from './storage.mjs'
 
 /*
  * Parcours client, de la demande publique à l'accès « Besoins » (voir docs/parcours-client.md).
@@ -47,13 +50,16 @@ export function parseSlot(slot) {
 const SUBSCRIPTION_VIEWERS = ['admin', 'am', 'commercial', 'crm']
 export function createClientJourney(deps) {
   const { db, saveDb, json, readBody, audit, pushNotification, notifyAdmins, pushRegistrationEvent, sendSmtpMail, hashPassword, openSession, accountPayload,
-    ensureOrgForRegistration, ownerPermissions, crm, offers, needs, publishedDiagnostic, isPublished, notifyRestitutionPublished, sendRestitutionPublishedEmails, sessionSecret, appOrigin } = deps
+    ensureOrgForRegistration, ownerPermissions, crm, offers, needs, publishedDiagnostic, isPublished, notifyRestitutionPublished, sendRestitutionPublishedEmails, sessionSecret, appOrigin, storage, serverless, questionnairesReady } = deps
   const userById = (id) => (id ? db.users.find((u) => u.id === id) || null : null)
   const usable = (u) => Boolean(u && u.active !== false && !['suspended', 'inactive'].includes(u.status))
   const orgById = (id) => (id ? db.orgs.find((o) => o.id === id) || null : null)
   const regForOrg = (orgId) => newest(db.registrations.filter((r) => r.orgId === orgId && r.status !== 'refusee'))
   const isClient = (u) => ['dirigeant', 'manager', 'collaborateur'].includes(u?.role)
-  const questionnaireOf = (sector) => QUESTIONNAIRES[sector] || null
+  const questionnaires = createQuestionnaires({ db, saveDb, json, readBody, audit, ready: questionnairesReady })
+  const session = createDiagnosticSession({ db, text, questionnaires, storage, serverless, offers, sectorName: sectorLabel })
+  /** Un diagnostic répond toujours à la version avec laquelle il a commencé ; un nouveau prend la version active de son secteur. */
+  const questionnaireOf = (org, reg, diag = null) => (diag ? questionnaires.forDiagnostic(diag) : questionnaires.forNew(org?.sector || reg?.sector, activitiesOf(reg)))
 
   /* ---------- Périmètre ---------- */
   /** Account Manager responsable : désigné sur la demande, sinon celui qui a déjà l'entreprise. */
@@ -80,6 +86,11 @@ export function createClientJourney(deps) {
     const list = am ? [am] : db.users.filter((u) => u.role === 'concierge' && usable(u))
     if (!list.length) return notifyAdmins({ type: `journey.${type}`, title, message, meta: { registrationId: reg.id, clientName: reg.orgName, ...meta } })
     for (const u of list) notifyUser(u, reg, type, title, message, meta)
+  }
+  /** Administration et Account Manager responsable, une seule fois chacun. */
+  function notifyDirection(reg, type, title, message, meta) {
+    notifyAdmins({ type: `journey.${type}`, title, message, meta: { registrationId: reg.id, clientName: reg.orgName, ...meta } })
+    if (db.users.some((u) => u.role === 'concierge' && usable(u))) notifyManagers(reg, type, title, message, meta)
   }
   const notifyTeam = (reg, ...args) => { for (const id of new Set([reg.commercialId, reg.crmUserId])) notifyUser(userById(id), reg, ...args) }
   const notifyClients = (reg, type, title, message, link) => { for (const u of db.users) if (isClient(u) && u.orgIds?.includes(reg.orgId)) notifyUser(u, reg, type, title, message, { link }) }
@@ -202,11 +213,16 @@ export function createClientJourney(deps) {
   }
 
   /* ---------- Diagnostic initial ---------- */
-  const submittedDiagnostic = (orgId) => (orgId ? newest(db.diagnostics.filter((d) => d.orgId === orgId && d.status !== DRAFT)) : null)
+  /** Même secteur que l'entreprise aujourd'hui. Après un changement de secteur, l'ancien diagnostic reste dans l'historique et un nouveau est demandé. */
+  const sameSector = (d) => { const sector = orgById(d.orgId)?.sector; return !sector || !d.sector || (resolveSector(sector)?.key || sector) === (resolveSector(d.sector)?.key || d.sector) }
+  const submittedDiagnostic = (orgId) => (orgId ? newest(db.diagnostics.filter((d) => d.orgId === orgId && d.status !== DRAFT && sameSector(d))) : null)
+  /** Rapport publié pour le secteur actuel. */
+  const publishedNow = (orgId) => { const d = orgId ? publishedDiagnostic(orgId) : null; return d && sameSector(d) ? d : null }
   /** Diagnostic qui fait foi : le rapport publié d'abord, sinon le dernier envoyé. */
-  const currentDiagnostic = (orgId) => (orgId ? publishedDiagnostic(orgId) || submittedDiagnostic(orgId) : null)
-  const draftOf = (orgId) => (orgId ? db.diagnostics.find((d) => d.orgId === orgId && d.status === DRAFT) || null : null)
+  const currentDiagnostic = (orgId) => (orgId ? publishedNow(orgId) || submittedDiagnostic(orgId) : null)
+  const draftOf = (orgId) => (orgId ? db.diagnostics.find((d) => d.orgId === orgId && d.status === DRAFT && sameSector(d)) || null : null)
   function mergeAnswers(questionnaire, current, incoming) {
+    if (!questionnaire.legacy) return session.mergeChoices(questionnaire, current, incoming)
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) throw httpError(400, 'réponses invalides')
     const out = { ...current }
     for (const q of questionnaire.questions) {
@@ -222,13 +238,13 @@ export function createClientJourney(deps) {
   const canAnswer = (user) => ['dirigeant', 'manager'].includes(user.role)
   function saveDraft(user, org, answers) {
     if (!canAnswer(user)) throw httpError(403, 'le diagnostic est rempli par le dirigeant ou un manager')
-    const questionnaire = questionnaireOf(org.sector)
-    if (!questionnaire) throw httpError(409, 'le questionnaire de votre secteur est en préparation', 'QUESTIONNAIRE_PENDING')
     if (submittedDiagnostic(org.id)) throw httpError(409, 'votre diagnostic a déjà été envoyé', 'DIAGNOSTIC_ALREADY_SUBMITTED')
     let draft = draftOf(org.id)
+    const reg = regForOrg(org.id), questionnaire = questionnaireOf(org, reg, draft)
+    if (!questionnaire) throw httpError(409, 'le questionnaire de votre secteur est en préparation', 'QUESTIONNAIRE_PENDING')
     const merged = mergeAnswers(questionnaire, draft?.answers || {}, answers)
     const now = nowIso()
-    if (!draft) { draft = { id: newId('diag'), orgId: org.id, format: 'Complet', sector: org.sector, status: DRAFT, startedAt: now, createdAt: now, createdBy: user.id, answers: {} }; db.diagnostics.push(draft) }
+    if (!draft) { draft = { id: newId('diag'), orgId: org.id, format: 'Complet', sector: org.sector, questionnaireVersion: questionnaire.version, activities: activitiesOf(reg), status: DRAFT, startedAt: now, createdAt: now, createdBy: user.id, answers: {} }; db.diagnostics.push(draft) }
     draft.answers = merged; draft.updatedAt = now
     return { draft, questionnaire }
   }
@@ -245,7 +261,7 @@ export function createClientJourney(deps) {
     if (reg) {
       const args = ['diagnostic_completed', 'Diagnostic 360° terminé', `${reg.orgName} a répondu à toutes les questions de son diagnostic.`]
       event(reg, 'diagnostic_termine', user)
-      notifyManagers(reg, ...args); notifyTeam(reg, ...args)
+      notifyDirection(reg, ...args, { diagnosticId: draft.id }); notifyTeam(reg, ...args, { diagnosticId: draft.id })
     } else notifyAdmins({ type: 'journey.diagnostic_completed', title: 'Diagnostic 360° terminé', message: `${org.name} a répondu à toutes les questions de son diagnostic.` })
     saveDb(db); audit('journey.diagnostic.submit', { by: user.id, org: org.id, id: draft.id })
     return draft
@@ -289,7 +305,8 @@ export function createClientJourney(deps) {
   function accessOf(org) {
     if (!org || org.active === false) return { diagnosticCompleted: false, report: false, offers: false, missions: false, subscription: false, needs: false }
     const published = Boolean(publishedDiagnostic(org.id)), offer = Boolean(offers.active(org.id))
-    return { diagnosticCompleted: Boolean(submittedDiagnostic(org.id)), report: published, offers: published, missions: offer, subscription: offer, needs: offer && org.modules?.besoins === true && Boolean(needs.active(org.id)) }
+    // Un client déjà accompagné garde son espace ouvert même si un changement de secteur demande un nouveau diagnostic.
+    return { diagnosticCompleted: Boolean(submittedDiagnostic(org.id)) || offer, report: published, offers: Boolean(publishedNow(org.id)) || offer, missions: offer, subscription: offer, needs: offer && org.modules?.besoins === true && Boolean(needs.active(org.id)) }
   }
   function meetingOf(reg) {
     const a = reg.crmAppointmentId ? db.crmAppointments.find((x) => x.id === reg.crmAppointmentId) : null
@@ -299,7 +316,7 @@ export function createClientJourney(deps) {
     return date ? { id: a?.id || null, date, start: slot?.start || '', end: slot?.end || '', format: reg.appointmentFormat || null, status } : null
   }
   function statusesOf(reg) {
-    const orgId = reg.orgId, diag = currentDiagnostic(orgId), draft = diag ? null : draftOf(orgId), questionnaire = questionnaireOf(orgById(orgId)?.sector || reg.sector)
+    const orgId = reg.orgId, diag = currentDiagnostic(orgId), draft = diag ? null : draftOf(orgId), questionnaire = questionnaireOf(orgById(orgId), reg, diag || draft)
     const offer = offers.active(orgId), sub = needs.active(orgId), pending = orgId ? pendingSubscription(orgId) : null
     const advanced = diag?.advanced, report = diag?.report
     const pay = pending ? paymentState(pending, subscriptionDue(pending)) : null
@@ -342,33 +359,48 @@ export function createClientJourney(deps) {
     const statuses = statusesOf(reg)
     return { id: reg.id, orgId: reg.orgId || null, company: orgById(reg.orgId)?.name || reg.orgName, contact: reg.name, email: reg.email, phone: reg.phone || '', sector: sectorLabel(reg.sector) || reg.sector || '', city: reg.city || '', createdAt: reg.createdAt, meeting: meetingOf(reg), team: teamOf(reg), lifecycle: lifecycleOf(reg, statuses), statuses }
   }
-  /** Question de suivi : le texte d'approfondissement de la grille, complété selon le niveau choisi par le client. */
+  /** Question de suivi des anciens questionnaires : le texte d'approfondissement de la grille, complété selon le niveau choisi. */
   const followUp = (q, score) => ({ question: q.relance, kind: score === 0 ? 'unknown' : score >= 4 ? 'keep' : 'gap', target: score > 0 && score < 4 ? q.levels[score] : null })
-  function questionsOut(reg, diag) {
-    const questionnaire = questionnaireOf(diag?.sector || reg.sector)
+  function questionsOut(diag) {
+    const questionnaire = questionnaireOf(null, null, diag)
     if (!questionnaire || !diag) return []
+    if (!questionnaire.legacy) return session.questionsOut(diag, questionnaire)
     return questionnaire.questions.map((q) => {
       const a = diag.answers?.[q.id] || {}, score = Number(a.score) || 0
       return { id: q.id, volet: q.volet, voletTitle: questionnaire.volets.find((v) => v.id === q.volet)?.title || '', title: q.title, question: q.question, score, answer: score ? q.levels[score - 1] : null, comment: a.comment || '', followUp: followUp(q, score) }
     })
   }
+  /** Tout ce que l'équipe lit d'un diagnostic, en cours ou ancien. */
+  function diagnosticOut(diag, viewer) {
+    if (!diag) return { questions: [], diagnosticSubmittedAt: null, advanced: null, report: null, reportValidatedAt: null, legacyDiagnosticId: null, results: null, questionnaire: null, i18n: {} }
+    const questionnaire = questionnaireOf(null, null, diag), v2 = isV2(diag), published = isPublished(diag), team = viewer !== 'crm'
+    const report = diag.report && (published || ['commercial', 'admin', 'am'].includes(viewer)) ? { ...diag.report } : null
+    if (report && !team) delete report.removed
+    return {
+      questions: questionsOut(diag), diagnosticSubmittedAt: diag.submittedAt || diag.createdAt || null,
+      questionnaire: questionnaire ? { version: diag.questionnaireVersion || 1, legacy: questionnaire.legacy, domains: questionnaire.legacy ? questionnaire.volets : DOMAINS } : null,
+      advanced: v2 ? session.assessmentOut(diag, viewer) : diag.advanced ? { ...diag.advanced } : null, results: v2 && questionnaire ? session.resultsOut(diag, questionnaire, viewer) : null,
+      report, reportValidatedAt: published ? diag.publishedAt : null, legacyDiagnosticId: published && !diag.report ? diag.id : null, reportHistory: team ? (diag.reportHistory || []).map((r) => ({ generatedAt: r.generatedAt, archivedAt: r.archivedAt })) : [],
+      clarifications: diag.clarifications || [],
+      i18n: v2 && questionnaire ? questionnaires.translationsFor(diag.sector, diag.questionnaireVersion, session.staffStrings(questionnaire)) : {},
+    }
+  }
+  const historyOut = (orgId, currentId) => db.diagnostics.filter((d) => orgId && d.orgId === orgId && d.status !== DRAFT).sort((a, b) => String(b.submittedAt || b.createdAt).localeCompare(String(a.submittedAt || a.createdAt)))
+    .map((d) => ({ id: d.id, current: d.id === currentId, sector: sectorLabel(d.sector) || d.sector || '', version: d.questionnaireVersion || 1, submittedAt: d.submittedAt || d.createdAt || null, validatedAt: isPublished(d) ? d.publishedAt || null : null }))
   function detailOut(user, reg, viewer) {
     const org = orgById(reg.orgId), diag = currentDiagnostic(reg.orgId), offer = offers.active(reg.orgId), sub = needs.active(reg.orgId), pending = reg.orgId ? pendingSubscription(reg.orgId) : null
     const statuses = statusesOf(reg), money = viewer !== 'crm', published = statuses.report === 'validated'
-    const reportVisible = published || ['commercial', 'admin'].includes(viewer)
     const wanted = !offer && reg.orgId ? newest(db.offers.filter((o) => o.orgId === reg.orgId && o.status === 'en_attente_validation')) : null
     return {
       ...rowOut(reg), viewer,
       can: {
-        assign: ['admin', 'am'].includes(viewer), confirmMeeting: ['admin', 'am'].includes(viewer),
+        assign: ['admin', 'am'].includes(viewer), changeSector: ['admin', 'am'].includes(viewer) && Boolean(reg.orgId), clarify: viewer === 'commercial' && Boolean(diag) && !published, confirmMeeting: ['admin', 'am'].includes(viewer),
         advanced: viewer === 'commercial' && Boolean(diag) && !published, report: viewer === 'commercial' && statuses.advanced === 'validated' && !published,
         offer: viewer === 'commercial' && published && !offer, offerPayment: viewer === 'commercial' && Boolean(offer),
         subscription: SUBSCRIPTION_VIEWERS.includes(viewer) && Boolean(pending),
       },
       form: { situation: reg.situation || null, contactRole: reg.contactRole || '', source: reg.source || null, assessment: reg.assessment || [] },
-      questions: questionsOut(reg, diag), diagnosticSubmittedAt: diag?.submittedAt || diag?.createdAt || null,
-      advanced: diag?.advanced ? { ...diag.advanced } : null,
-      report: diag?.report && reportVisible ? { ...diag.report } : null, reportValidatedAt: published ? diag.publishedAt : null, legacyDiagnosticId: published && !diag.report ? diag.id : null,
+      ...diagnosticOut(diag, viewer), history: historyOut(reg.orgId, diag?.id), sectorKey: org?.sector || reg.sector || null,
       catalog: { offers: offers.catalog(), methods: PAYMENT_METHODS },
       requestedOffer: wanted ? { code: wanted.offerCode, name: wanted.offerName } : null,
       offer: offer ? { id: offer.id, code: offer.offerCode, name: offer.offerName || offer.offerCode, activatedAt: offer.acceptedAt || offer.decidedAt || null, note: money ? offer.note || '' : '', payment: money ? paymentState(offer, Number(offer.price) || 0) : null } : null,
@@ -381,15 +413,22 @@ export function createClientJourney(deps) {
     }
   }
   function clientOut(user, org) {
-    const reg = regForOrg(org.id), questionnaire = questionnaireOf(org.sector), diag = submittedDiagnostic(org.id), draft = diag ? null : draftOf(org.id)
+    const reg = regForOrg(org.id), diag = submittedDiagnostic(org.id), draft = diag ? null : draftOf(org.id), questionnaire = questionnaireOf(org, reg, diag || draft)
     const offer = offers.active(org.id), pending = pendingSubscription(org.id)
     const statuses = reg ? statusesOf(reg) : null
     return {
       access: accessOf(org), lifecycle: reg ? lifecycleOf(reg, statuses) : null, meeting: reg ? meetingOf(reg) : null,
-      diagnostic: { available: Boolean(questionnaire), canAnswer: canAnswer(user), status: diag ? 'completed' : draft ? 'in_progress' : 'pending', submittedAt: diag?.submittedAt || diag?.createdAt || null, answers: draft?.answers || {}, ...progressOf(questionnaire, draft?.answers) },
+      diagnostic: { available: Boolean(questionnaire), canAnswer: canAnswer(user), status: diag ? 'completed' : draft ? 'in_progress' : 'pending', submittedAt: diag?.submittedAt || diag?.createdAt || null, answers: draft && questionnaire?.legacy ? draft.answers : {}, ...progressOf(questionnaire, (diag || draft)?.answers), version: questionnaire?.version || null, renewed: !diag && db.diagnostics.some((d) => d.orgId === org.id && d.status !== DRAFT) },
       offer: offer ? { code: offer.offerCode, name: offer.offerName || offer.offerCode, payment: paymentOut(paymentState(offer, Number(offer.price) || 0)) } : null,
       subscriptionRequest: pending ? { planCode: pending.planCode, planName: needs.plan(pending.planCode)?.name || pending.planCode, status: pending && statuses ? statuses.subscription === 'active' ? 'pending_validation' : statuses.subscription : 'pending_payment', payment: paymentOut(paymentState(pending, subscriptionDue(pending))) } : null,
     }
+  }
+  /** Le questionnaire du client et ses propres réponses : en cours, ou envoyées et en lecture seule. */
+  function clientDiagnosticOut(user, org) {
+    const diag = submittedDiagnostic(org.id), draft = diag ? null : draftOf(org.id), questionnaire = questionnaireOf(org, regForOrg(org.id), diag || draft)
+    if (!questionnaire) throw httpError(409, 'le questionnaire de votre secteur est en préparation', 'QUESTIONNAIRE_PENDING')
+    const content = session.clientQuestionnaire(questionnaire)
+    return { legacy: !content, sector: sectorLabel(org.sector), canAnswer: canAnswer(user) && !diag, reportReady: Boolean(diag && isPublished(diag)), submittedAt: diag?.submittedAt || diag?.createdAt || null, savedAt: draft?.updatedAt || null, questionnaire: content, answers: content ? session.choicesOf((diag || draft)?.answers) : {}, i18n: content ? questionnaires.translationsFor(org.sector, questionnaire.version, allStrings(content)) : {} }
   }
   const paymentOut = (p) => ({ ...p, payments: p.payments.map(({ id, amount, method, paidAt }) => ({ id, amount, method, paidAt })) })
 
@@ -450,14 +489,22 @@ export function createClientJourney(deps) {
   function requireDiagnostic(reg) {
     const diag = currentDiagnostic(reg.orgId)
     if (!diag) throw httpError(409, 'le client n’a pas encore terminé son diagnostic initial', 'DIAGNOSTIC_INCOMPLETE')
-    if (!questionnaireOf(diag.sector)) throw httpError(409, 'le questionnaire de ce secteur est en préparation', 'QUESTIONNAIRE_PENDING')
+    if (!questionnaireOf(null, null, diag)) throw httpError(409, 'le questionnaire de ce secteur est en préparation', 'QUESTIONNAIRE_PENDING')
     if (isPublished(diag)) throw httpError(409, 'le rapport est validé : il ne peut plus être modifié', 'REPORT_VALIDATED')
     return diag
   }
   function saveAdvanced(user, reg, body) {
     const diag = requireDiagnostic(reg)
     if (diag.advanced?.status === 'validated') throw httpError(409, 'le diagnostic approfondi est déjà validé')
-    const known = new Set(questionnaireOf(diag.sector).questions.map((q) => q.id)), answers = { ...(diag.advanced?.answers || {}) }
+    const now = nowIso(), first = !diag.advanced, questionnaire = questionnaireOf(null, null, diag)
+    const started = () => { if (first) { diag.status = 'en_analyse'; event(reg, 'diagnostic_approfondi_commence', user) } diag.updatedAt = now; return diag }
+    if (!questionnaire.legacy) {
+      const before = diag.advanced?.changes?.length || 0
+      session.saveAssessment(user, diag, questionnaire, body)
+      for (const c of diag.advanced.changes.slice(before)) audit('journey.advanced.score', { by: user.id, registration: reg.id, diagnostic: diag.id, question: c.question, from: c.from, to: c.to })
+      return started()
+    }
+    const known = new Set(questionnaire.questions.map((q) => q.id)), answers = { ...(diag.advanced?.answers || {}) }
     if (body.answers !== undefined) {
       if (!body.answers || typeof body.answers !== 'object' || Array.isArray(body.answers)) throw httpError(400, 'réponses invalides')
       for (const [id, a] of Object.entries(body.answers)) {
@@ -467,22 +514,24 @@ export function createClientJourney(deps) {
     }
     const clean = {}
     for (const key of ['problems', 'objectives', 'observations']) if (key in body) clean[key] = text(body[key], 4000, 'texte')
-    const now = nowIso(), first = !diag.advanced
     diag.advanced = { problems: '', objectives: '', observations: '', startedAt: now, by: user.id, ...diag.advanced, ...clean, answers, status: 'draft', savedAt: now }
-    if (first) { diag.status = 'en_analyse'; event(reg, 'diagnostic_approfondi_commence', user) }
-    diag.updatedAt = now
-    return diag
+    return started()
   }
   function generate(user, reg, diag) {
-    diag.report = { ...buildReport({ questionnaire: questionnaireOf(diag.sector), answers: diag.answers, advanced: diag.advanced, orgName: orgById(reg.orgId)?.name || reg.orgName }), status: 'draft', generatedAt: nowIso(), generatedBy: user.id, updatedAt: nowIso() }
+    const questionnaire = questionnaireOf(null, null, diag), company = orgById(reg.orgId)?.name || reg.orgName, commercial = userById(diag.advanced?.validatedBy)
+    if (isV2(diag)) session.archiveReport(diag)
+    const built = isV2(diag) ? session.buildFor(diag, questionnaire, { company, client: reg.name, commercial: commercial?.name || commercial?.email || '' }) : buildReport({ questionnaire, answers: diag.answers, advanced: diag.advanced, orgName: company })
+    diag.report = { ...built, status: 'draft', generatedAt: nowIso(), generatedBy: user.id, updatedAt: nowIso() }
     diag.status = 'pret_a_valider'
     event(reg, 'rapport_genere', user)
+    notifyDirection(reg, 'report_generated', 'Rapport de diagnostic généré', `Le rapport de ${reg.orgName} est prêt à être relu et validé par le commercial.`, { diagnosticId: diag.id })
   }
   const reportList = (value, field, max = 12) => {
     if (!Array.isArray(value) || value.length > max) throw httpError(400, `${field} : liste invalide`)
     return value.map((x) => ({ title: text(x?.title, 200, `${field} : titre`, true), text: text(x?.text, 3000, field) }))
   }
   function editReport(diag, body) {
+    if (isV2(diag)) return session.editReport(diag, body)
     const next = { ...diag.report }
     if ('summary' in body) next.overall = { ...next.overall, summary: text(body.summary, 6000, 'synthèse') }
     for (const [key, field] of [['strengths', 'Points forts'], ['weaknesses', 'Points faibles'], ['improvements', 'Points à améliorer'], ['risks', 'Risques'], ['opportunities', 'Opportunités'], ['recommendations', 'Recommandations']]) if (key in body) next[key] = reportList(body[key], field)
@@ -498,31 +547,60 @@ export function createClientJourney(deps) {
     return diag
   }
   function validateReport(user, reg, diag) {
-    const r = diag.report, missing = []
+    const r = diag.report, v2 = isV2(diag), missing = v2 ? session.reportProblems(diag) : []
+    if (!v2) {
     if (!r.overall.summary.trim()) missing.push('la synthèse')
     if (!r.priorities.length) missing.push('au moins une priorité')
     if (r.priorities.some((p) => !p.description || !p.impact || !p.action)) missing.push('la description, l’impact et l’action de chaque priorité')
     if (!r.recommendations.length || r.recommendations.some((x) => !x.text)) missing.push('au moins une recommandation rédigée')
+    }
     if (missing.length) throw httpError(400, `Rapport incomplet : ${missing.join(', ')}.`, 'REPORT_INCOMPLETE')
     const now = nowIso(), line = (x) => (x.text ? `${x.title} : ${x.text}` : x.title)
     r.status = 'validated'; r.validatedAt = now; r.validatedBy = user.id; r.validatedByName = user.name || ''
     // Même contenu pour les écrans d'analyse déjà en place.
-    Object.assign(diag, {
-      status: 'restitue', publishedAt: now, publishedBy: user.id, restitutionVisible: true, updatedAt: now, notes: r.overall.summary,
-      analysis: { ...(diag.analysis || {}), strengths: r.strengths.map(line), weaknesses: r.weaknesses.map(line), risks: r.risks.map(line), opportunities: r.opportunities.map(line), priorities: r.priorities.map((p) => p.title), recommendations: r.recommendations.map(line), actionPlan: r.priorities.map((p) => p.action) },
+    const shape = v2 ? session.legacyShape(r) : {
+      analysis: { strengths: r.strengths.map(line), weaknesses: r.weaknesses.map(line), risks: r.risks.map(line), opportunities: r.opportunities.map(line), priorities: r.priorities.map((p) => p.title), recommendations: r.recommendations.map(line), actionPlan: r.priorities.map((p) => p.action) },
       synthesis: { confirmed: r.strengths.map((x) => x.title), priorities: r.priorities.map((p) => p.title), watch: r.risks.map((x) => x.title), opportunities: r.opportunities.map((x) => x.title), actions: r.priorities.map((p) => p.action) },
-    })
+    }
+    Object.assign(diag, { status: 'restitue', publishedAt: now, publishedBy: user.id, restitutionVisible: true, updatedAt: now, notes: r.overall.summary, analysis: { ...(diag.analysis || {}), ...shape.analysis }, synthesis: shape.synthesis })
     event(reg, 'rapport_valide', user)
     notifyRestitutionPublished(diag, reg.orgName)
-    const args = ['report_validated', 'Rapport de diagnostic validé', `Le rapport de ${reg.orgName} est validé et visible par le client.`]
-    notifyManagers(reg, ...args); notifyUser(userById(reg.crmUserId), reg, ...args)
+    const args = ['report_validated', 'Rapport de diagnostic validé', `Le rapport de ${reg.orgName} est validé et visible par le client.`, { diagnosticId: diag.id }]
+    notifyDirection(reg, ...args); notifyUser(userById(reg.crmUserId), reg, ...args)
+    notifyClients(reg, 'offers_available', 'Vos recommandations et vos offres sont disponibles', 'Vos recommandations sont dans votre rapport. Les offres adaptées à vos besoins sont maintenant ouvertes.', '/app/offres')
+  }
+
+  /** Le commercial a besoin d'une précision : le client, l'Account Manager, l'administration et l'agent CRM sont prévenus. */
+  function askClarification(user, reg, body) {
+    const diag = requireDiagnostic(reg), message = text(body.message, 1500, 'message', true), question = text(body.question, 40, 'question')
+    if (question && !questionnaireOf(null, null, diag).questions.some((q) => q.id === question)) throw httpError(400, 'question inconnue')
+    diag.clarifications = [...(diag.clarifications || []), { id: newId('prec'), question: question || null, message, by: user.id, byName: user.name || user.email, at: nowIso() }].slice(-100)
+    event(reg, 'precision_demandee', user, message.slice(0, 200))
+    notifyClients(reg, 'clarification', 'Une précision est nécessaire pour votre diagnostic', `${message} Répondez dans vos messages.`, '/app/messages')
+    const args = ['clarification', 'Précision demandée au client', `${reg.orgName} : ${message}`, { diagnosticId: diag.id }]
+    notifyDirection(reg, ...args); notifyUser(userById(reg.crmUserId), reg, ...args)
+    saveDb(db); audit('journey.clarification', { by: user.id, registration: reg.id, diagnostic: diag.id })
+  }
+  /** Changement de secteur : rien n'est effacé, le client répond au questionnaire de son nouveau secteur. */
+  function changeSector(user, reg, body) {
+    const sector = resolveSector(String(body.sector || ''))?.key, org = orgById(reg.orgId)
+    if (!sector || !org) throw httpError(400, 'secteur invalide')
+    if (sector === (resolveSector(org.sector)?.key || org.sector)) return
+    claim(user, reg)
+    const from = org.sector, done = Boolean(submittedDiagnostic(org.id))
+    org.sector = sector; reg.sector = sector
+    // Les réponses du formulaire décrivent l'ancienne activité : elles sont gardées à part et ne choisissent plus les formulations.
+    if (reg.assessment?.length) { reg.previousAssessments = [...(reg.previousAssessments || []), { sector: from, assessment: reg.assessment, at: nowIso() }]; reg.assessment = [] }
+    event(reg, 'secteur_modifie', user, `${sectorLabel(from)} → ${sectorLabel(sector)}`)
+    if (done && !submittedDiagnostic(org.id)) notifyClients(reg, 'diagnostic_available', 'Un nouveau diagnostic vous attend', `Votre secteur est maintenant « ${sectorLabel(sector)} ». Répondez au questionnaire de ce secteur. Votre ancien diagnostic est conservé.`, '/app/diagnostic-auto')
+    saveDb(db); audit('journey.sector.change', { by: user.id, registration: reg.id, org: org.id, from, to: sector })
   }
 
   /* ---------- Offre et abonnement ---------- */
   function activateOffer(user, reg, body) {
     const key = requestKey(body), current = offers.active(reg.orgId)
     if (current) { if (current.activationKey === key) return; throw httpError(409, 'une offre est déjà active pour ce client', 'OFFER_ALREADY_ACCEPTED') }
-    const diag = publishedDiagnostic(reg.orgId)
+    const diag = publishedNow(reg.orgId)
     if (!diag) throw httpError(409, 'validez le rapport avant d’activer une offre', 'REPORT_REQUIRED')
     const item = offers.item(body.offerCode)
     if (!item) throw httpError(400, 'offre invalide')
@@ -597,7 +675,16 @@ export function createClientJourney(deps) {
   }
 
   /* ---------- Routes ---------- */
+  function sendPdf(res, cors, diag, user) {
+    if (!isV2(diag) || !isPublished(diag) || diag.report?.status !== 'validated') throw httpError(404, 'aucun rapport validé à télécharger')
+    const pdf = session.pdf(diag.report), name = cleanFileName(`Diagnostic 360 - ${diag.report.info.company}.pdf`)
+    audit('journey.report.pdf', { by: user.id, diagnostic: diag.id })
+    res.writeHead(200, { ...cors, 'content-type': 'application/pdf', 'content-length': pdf.length, 'content-disposition': `attachment; filename="diagnostic-360.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+    res.end(pdf)
+    return true
+  }
   async function handle(req, res, url, user, cors) {
+    if (await questionnaires.handle(req, res, url, user, cors)) return true
     if (!url.pathname.startsWith('/api/journey/')) return false
     const send = (code, body) => { json(res, code, body, cors); return true }
     const path = url.pathname.slice('/api/journey'.length), M = req.method
@@ -607,6 +694,8 @@ export function createClientJourney(deps) {
       const org = db.orgs.find((o) => user.orgIds?.includes(o.id))
       if (!org || org.active === false) throw httpError(403, 'entreprise introuvable ou désactivée')
       if (path === '/me' && M === 'GET') return send(200, clientOut(user, org))
+      if (path === '/me/diagnostic' && M === 'GET') return send(200, clientDiagnosticOut(user, org))
+      if (path === '/me/report/pdf' && M === 'GET') return sendPdf(res, cors, publishedDiagnostic(org.id), user)
       if (path === '/me/diagnostic' && M === 'PUT') {
         const { draft, questionnaire } = saveDraft(user, org, (await readBody(req)).answers)
         saveDb(db)
@@ -637,6 +726,36 @@ export function createClientJourney(deps) {
       const list = (role) => db.users.filter((u) => u.role === role && usable(u)).map(person).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
       return send(200, { commercials: list('sales').map((p) => ({ ...p, availability: busyState(userById(p.id), reg) })), crm: list('crm') })
     }
+    const old = route[2]?.match(/^diagnostics\/([^/]+)$/), file = route[2]?.match(/^evidence\/([^/]+)(\/remove)?$/)
+    if (M === 'GET' && old) {
+      const diag = db.diagnostics.find((d) => d.id === old[1] && reg.orgId && d.orgId === reg.orgId && d.status !== DRAFT)
+      if (!diag) throw httpError(404, 'diagnostic introuvable')
+      audit('journey.diagnostic.history', { by: user.id, id: diag.id })
+      return send(200, { ...historyOut(reg.orgId).find((h) => h.id === diag.id), ...diagnosticOut(diag, viewer) })
+    }
+    if (M === 'GET' && file) {
+      only('commercial', 'admin', 'am', 'observer')
+      const diag = db.diagnostics.find((d) => reg.orgId && d.orgId === reg.orgId && d.advanced?.files?.some((f) => f.id === file[1]))
+      await session.serveEvidence(req, res, url, cors, session.findEvidence(diag, file[1]))
+      return true
+    }
+    if (action === 'GET report/pdf') return sendPdf(res, cors, currentDiagnostic(reg.orgId), user)
+    if (M === 'POST' && (route[2] === 'evidence' || file?.[2])) {
+      only('commercial')
+      const diag = requireDiagnostic(reg)
+      if (!isV2(diag)) throw httpError(409, 'les documents sont réservés au nouveau questionnaire')
+      if (diag.advanced?.status === 'validated') throw httpError(409, 'le diagnostic approfondi est déjà validé')
+      if (file) {
+        const f = session.findEvidence(diag, file[1])
+        // Le fichier reste stocké : seule la liste de travail change, et l'action est tracée.
+        f.removedAt = nowIso(); f.removedBy = user.id
+        saveDb(db); audit('journey.evidence.remove', { by: user.id, registration: reg.id, file: f.id })
+        return done()
+      }
+      const f = await session.addEvidence(req, url, user, diag, questionnaireOf(null, null, diag))
+      saveDb(db); audit('journey.evidence.add', { by: user.id, registration: reg.id, file: f.id, question: f.question })
+      return done(201)
+    }
     const body = M === 'GET' ? {} : await readBody(req)
     switch (action) {
       case 'POST assign': only('admin', 'am'); assign(user, reg, body); return done()
@@ -658,19 +777,22 @@ export function createClientJourney(deps) {
       case 'POST advanced/validate': {
         only('commercial')
         const diag = saveAdvanced(user, reg, body)
-        const missing = questionnaireOf(diag.sector).questions.filter((q) => !diag.advanced.answers[q.id]?.answer).map((q) => q.id)
+        const questionnaire = questionnaireOf(null, null, diag), v2 = !questionnaire.legacy
+        const { answers: missing, justifications } = v2 ? session.missingAssessment(diag, questionnaire) : { answers: questionnaire.questions.filter((q) => !diag.advanced.answers[q.id]?.answer).map((q) => q.id), justifications: [] }
+        if (justifications.length) { saveDb(db); throw Object.assign(httpError(400, `justifiez chaque note modifiée : ${justifications.length} justification(s) manquante(s)`, 'JUSTIFICATION_REQUIRED'), { missing: justifications }) }
         if (missing.length) { saveDb(db); throw Object.assign(httpError(400, `il reste ${missing.length} question(s) approfondie(s) sans réponse`, 'ADVANCED_INCOMPLETE'), { missing }) }
         Object.assign(diag.advanced, { status: 'validated', validatedAt: nowIso(), validatedBy: user.id })
         event(reg, 'diagnostic_approfondi_termine', user)
         generate(user, reg, diag)
-        const args = ['advanced_completed', 'Diagnostic approfondi terminé', `Le diagnostic approfondi de ${reg.orgName} est terminé. Le rapport est en cours de relecture.`]
-        notifyManagers(reg, ...args); notifyUser(userById(reg.crmUserId), reg, ...args)
+        const args = ['advanced_completed', 'Diagnostic approfondi terminé', `Le diagnostic approfondi de ${reg.orgName} est terminé. Le rapport est en cours de relecture.`, { diagnosticId: diag.id }]
+        notifyDirection(reg, ...args); notifyUser(userById(reg.crmUserId), reg, ...args)
         saveDb(db); audit('journey.advanced.validate', { by: user.id, registration: reg.id })
         return done()
       }
       case 'POST advanced/reopen': {
         only('commercial')
         const diag = requireDraftReport(reg)
+        if (isV2(diag)) session.archiveReport(diag)
         diag.advanced.status = 'draft'; delete diag.report; diag.status = 'en_analyse'; diag.updatedAt = nowIso()
         event(reg, 'diagnostic_approfondi_rouvert', user)
         saveDb(db); return done()
@@ -686,6 +808,8 @@ export function createClientJourney(deps) {
         await sendRestitutionPublishedEmails(diag, reg.orgName)
         return done()
       }
+      case 'POST clarification': only('commercial'); askClarification(user, reg, body); return done(201)
+      case 'POST sector': only('admin', 'am'); changeSector(user, reg, body); return done()
       case 'POST offer': only('commercial'); activateOffer(user, reg, body); return done(201)
       case 'POST offer/payments': only('commercial'); addOfferPayment(user, reg, body); return done(201)
       case 'POST subscription/payments': only(...SUBSCRIPTION_VIEWERS); addSubscriptionPayment(user, reg, body); return done(201)
@@ -701,6 +825,8 @@ export function createClientJourney(deps) {
       return true
     }
   }
+  /** Rapport validé tel que le client le lit, avec les traductions de ses seuls textes. */
+  const reportI18n = (diag) => (isV2(diag) && diag.report ? questionnaires.translationsFor(diag.sector, diag.questionnaireVersion, allStrings(publicReport(diag.report))) : {})
   /** Le client a choisi une offre ou un abonnement : l'équipe concernée est prévenue. */
   function onSubscriptionSelected(org, planName) {
     const reg = regForOrg(org.id)
@@ -709,7 +835,7 @@ export function createClientJourney(deps) {
     for (const id of new Set([reg.commercialId, reg.crmUserId])) if (id) notifyUser(userById(id), reg, 'subscription_requested', 'Abonnement à valider', `${reg.orgName} a choisi l’abonnement ${planName}. Enregistrez son paiement puis validez l’abonnement.`)
   }
   return {
-    handle: wrap(handle), handlePublic: wrap(handlePublic), accessOf, submitDiagnostic, checkSlot, onRegistration, duplicateRegistration, publicRegistration, assertSubscriptionPaid, onSubscriptionSelected,
+    handle: wrap(handle), handlePublic: wrap(handlePublic), accessOf, submitDiagnostic, reportI18n, fileIdOf: (orgId) => regForOrg(orgId)?.id || null, checkSlot, onRegistration, duplicateRegistration, publicRegistration, assertSubscriptionPaid, onSubscriptionSelected,
     viewerOf, situations: SITUATIONS, formats: Object.keys(MEETING_FORMATS), notifyCommercial: (orgId, ...args) => { const reg = regForOrg(orgId); if (reg) notifyUser(userById(reg.commercialId), reg, ...args) },
   }
 }

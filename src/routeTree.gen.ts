@@ -151,6 +151,8 @@ import { Route as AdminMissionsIdRouteImport } from './routes/admin/missions/$id
 import { Route as AdminPolesIndexRouteImport } from './routes/admin/poles/index'
 import { Route as AdminPolesIdRouteImport } from './routes/admin/poles/$id'
 import { Route as AdminPrestatairesIndexRouteImport } from './routes/admin/prestataires/index'
+import { Route as AdminQuestionnairesIndexRouteImport } from './routes/admin/questionnaires/index'
+import { Route as AdminQuestionnairesIdRouteImport } from './routes/admin/questionnaires/$id'
 import { Route as AdminSitesWebIndexRouteImport } from './routes/admin/sites-web/index'
 import { Route as AdminSitesWebIdRouteImport } from './routes/admin/sites-web/$id'
 import { Route as AppBesoinsIndexRouteImport } from './routes/app/besoins/index'
@@ -907,6 +909,17 @@ const AdminPrestatairesIndexRoute = AdminPrestatairesIndexRouteImport.update({
   path: '/prestataires/',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminQuestionnairesIndexRoute =
+  AdminQuestionnairesIndexRouteImport.update({
+    id: '/questionnaires/',
+    path: '/questionnaires/',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminQuestionnairesIdRoute = AdminQuestionnairesIdRouteImport.update({
+  id: '/questionnaires/$id',
+  path: '/questionnaires/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminSitesWebIndexRoute = AdminSitesWebIndexRouteImport.update({
   id: '/sites-web/',
   path: '/sites-web/',
@@ -1188,6 +1201,7 @@ export interface FileRoutesByFullPath {
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
   '/admin/missions/$id': typeof AdminMissionsIdRoute
   '/admin/poles/$id': typeof AdminPolesIdRoute
+  '/admin/questionnaires/$id': typeof AdminQuestionnairesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1217,6 +1231,7 @@ export interface FileRoutesByFullPath {
   '/admin/missions/': typeof AdminMissionsIndexRoute
   '/admin/poles/': typeof AdminPolesIndexRoute
   '/admin/prestataires/': typeof AdminPrestatairesIndexRoute
+  '/admin/questionnaires/': typeof AdminQuestionnairesIndexRoute
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
   '/app/missions/': typeof AppMissionsIndexRoute
@@ -1349,6 +1364,7 @@ export interface FileRoutesByTo {
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
   '/admin/missions/$id': typeof AdminMissionsIdRoute
   '/admin/poles/$id': typeof AdminPolesIdRoute
+  '/admin/questionnaires/$id': typeof AdminQuestionnairesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1378,6 +1394,7 @@ export interface FileRoutesByTo {
   '/admin/missions': typeof AdminMissionsIndexRoute
   '/admin/poles': typeof AdminPolesIndexRoute
   '/admin/prestataires': typeof AdminPrestatairesIndexRoute
+  '/admin/questionnaires': typeof AdminQuestionnairesIndexRoute
   '/admin/sites-web': typeof AdminSitesWebIndexRoute
   '/app/besoins': typeof AppBesoinsIndexRoute
   '/app/missions': typeof AppMissionsIndexRoute
@@ -1523,6 +1540,7 @@ export interface FileRoutesById {
   '/admin/dossiers/$id': typeof AdminDossiersIdRoute
   '/admin/missions/$id': typeof AdminMissionsIdRoute
   '/admin/poles/$id': typeof AdminPolesIdRoute
+  '/admin/questionnaires/$id': typeof AdminQuestionnairesIdRoute
   '/admin/sites-web/$id': typeof AdminSitesWebIdRoute
   '/app/besoins/$id': typeof AppBesoinsIdRoute
   '/app/missions/$id': typeof AppMissionsIdRoute
@@ -1552,6 +1570,7 @@ export interface FileRoutesById {
   '/admin/missions/': typeof AdminMissionsIndexRoute
   '/admin/poles/': typeof AdminPolesIndexRoute
   '/admin/prestataires/': typeof AdminPrestatairesIndexRoute
+  '/admin/questionnaires/': typeof AdminQuestionnairesIndexRoute
   '/admin/sites-web/': typeof AdminSitesWebIndexRoute
   '/app/besoins/': typeof AppBesoinsIndexRoute
   '/app/missions/': typeof AppMissionsIndexRoute
@@ -1697,6 +1716,7 @@ export interface FileRouteTypes {
     | '/admin/dossiers/$id'
     | '/admin/missions/$id'
     | '/admin/poles/$id'
+    | '/admin/questionnaires/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -1726,6 +1746,7 @@ export interface FileRouteTypes {
     | '/admin/missions/'
     | '/admin/poles/'
     | '/admin/prestataires/'
+    | '/admin/questionnaires/'
     | '/admin/sites-web/'
     | '/app/besoins/'
     | '/app/missions/'
@@ -1858,6 +1879,7 @@ export interface FileRouteTypes {
     | '/admin/dossiers/$id'
     | '/admin/missions/$id'
     | '/admin/poles/$id'
+    | '/admin/questionnaires/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -1887,6 +1909,7 @@ export interface FileRouteTypes {
     | '/admin/missions'
     | '/admin/poles'
     | '/admin/prestataires'
+    | '/admin/questionnaires'
     | '/admin/sites-web'
     | '/app/besoins'
     | '/app/missions'
@@ -2031,6 +2054,7 @@ export interface FileRouteTypes {
     | '/admin/dossiers/$id'
     | '/admin/missions/$id'
     | '/admin/poles/$id'
+    | '/admin/questionnaires/$id'
     | '/admin/sites-web/$id'
     | '/app/besoins/$id'
     | '/app/missions/$id'
@@ -2060,6 +2084,7 @@ export interface FileRouteTypes {
     | '/admin/missions/'
     | '/admin/poles/'
     | '/admin/prestataires/'
+    | '/admin/questionnaires/'
     | '/admin/sites-web/'
     | '/app/besoins/'
     | '/app/missions/'
@@ -3094,6 +3119,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminPrestatairesIndexRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/questionnaires/': {
+      id: '/admin/questionnaires/'
+      path: '/questionnaires'
+      fullPath: '/admin/questionnaires/'
+      preLoaderRoute: typeof AdminQuestionnairesIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/questionnaires/$id': {
+      id: '/admin/questionnaires/$id'
+      path: '/questionnaires/$id'
+      fullPath: '/admin/questionnaires/$id'
+      preLoaderRoute: typeof AdminQuestionnairesIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/sites-web/': {
       id: '/admin/sites-web/'
       path: '/sites-web'
@@ -3418,6 +3457,7 @@ interface AdminRouteChildren {
   AdminDossiersIdRoute: typeof AdminDossiersIdRoute
   AdminMissionsIdRoute: typeof AdminMissionsIdRoute
   AdminPolesIdRoute: typeof AdminPolesIdRoute
+  AdminQuestionnairesIdRoute: typeof AdminQuestionnairesIdRoute
   AdminSitesWebIdRoute: typeof AdminSitesWebIdRoute
   AdminBesoinsIndexRoute: typeof AdminBesoinsIndexRoute
   AdminClientsIndexRoute: typeof AdminClientsIndexRoute
@@ -3426,6 +3466,7 @@ interface AdminRouteChildren {
   AdminMissionsIndexRoute: typeof AdminMissionsIndexRoute
   AdminPolesIndexRoute: typeof AdminPolesIndexRoute
   AdminPrestatairesIndexRoute: typeof AdminPrestatairesIndexRoute
+  AdminQuestionnairesIndexRoute: typeof AdminQuestionnairesIndexRoute
   AdminSitesWebIndexRoute: typeof AdminSitesWebIndexRoute
 }
 
@@ -3447,6 +3488,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminDossiersIdRoute: AdminDossiersIdRoute,
   AdminMissionsIdRoute: AdminMissionsIdRoute,
   AdminPolesIdRoute: AdminPolesIdRoute,
+  AdminQuestionnairesIdRoute: AdminQuestionnairesIdRoute,
   AdminSitesWebIdRoute: AdminSitesWebIdRoute,
   AdminBesoinsIndexRoute: AdminBesoinsIndexRoute,
   AdminClientsIndexRoute: AdminClientsIndexRoute,
@@ -3455,6 +3497,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminMissionsIndexRoute: AdminMissionsIndexRoute,
   AdminPolesIndexRoute: AdminPolesIndexRoute,
   AdminPrestatairesIndexRoute: AdminPrestatairesIndexRoute,
+  AdminQuestionnairesIndexRoute: AdminQuestionnairesIndexRoute,
   AdminSitesWebIndexRoute: AdminSitesWebIndexRoute,
 }
 
