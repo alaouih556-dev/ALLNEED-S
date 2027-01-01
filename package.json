@@ -23,6 +23,8 @@
     "test:v16": "node scripts/test-v16-strategy.mjs",
     "test:diagnostic360": "node scripts/test-diagnostic360.mjs",
     "test:diagnostic360:packs": "node scripts/test-diagnostic360-packs.mjs",
+    "test:studio:avatars": "node scripts/test-studio-avatars.mjs",
+    "test:studio:exports": "node scripts/test-studio-exports.mjs",
     "test:backend": "node scripts/test-backend.mjs",
     "test:phase4": "node scripts/test-phase4-restitution.mjs",
     "test:phase5": "node scripts/test-phase5-offres.mjs && node scripts/test-phase5-missions.mjs",

@@ -24,13 +24,13 @@ export const MODULES: Array<{ key: ModuleKey; label: string; hint: string; icon:
   { key: 'logo', label: 'Logo IA', hint: 'Trois propositions', icon: PenTool, done: 'logo' },
   { key: 'brand', label: 'Pack identité IA', hint: 'Couleurs, polices, supports', icon: Palette, done: 'brand' },
   { key: 'social', label: 'Réseaux sociaux IA', hint: 'Légendes et visuels', icon: Megaphone, done: 'social' },
-  { key: 'site', label: 'AI Mini Website', hint: 'Site vitrine interactif', icon: Globe, done: 'site' },
+  { key: 'site', label: 'Mini-site IA', hint: 'Site vitrine interactif', icon: Globe, done: 'site' },
   { key: 'newsletter', label: 'Newsletter IA', hint: 'E-mail responsive', icon: Mail, done: 'newsletter' },
   { key: 'photo', label: 'Photo IA', hint: 'Photos produit', icon: ImageIcon, done: 'photo' },
-  { key: 'models', label: '3D & 360°', hint: 'Workflows Magnific', icon: Box },
-  { key: 'pro', label: 'Site Web Professionnel', hint: 'Réalisé par notre équipe', icon: ShieldCheck },
-  { key: 'avatar', label: 'Avatar IA', hint: "Création d'avatar & vidéo", icon: UserRound },
-  { key: 'library', label: 'Mes créations', hint: 'Toute la bibliothèque', icon: Library },
+  { key: 'models', label: '3D & 360°', hint: 'Workflows Magnific', icon: Box, done: 'models' },
+  { key: 'pro', label: 'Site Web professionnel', hint: 'Réalisé par notre équipe', icon: ShieldCheck, done: 'pro' },
+  { key: 'avatar', label: 'Avatar IA', hint: "Création d'avatar & vidéo", icon: UserRound, done: 'avatar' },
+  { key: 'library', label: 'Mes créations', hint: 'Toute la bibliothèque', icon: Library, done: 'library' },
 ]
 const LAST_PROFILE = 'an-studio-profile'
 

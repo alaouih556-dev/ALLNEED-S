@@ -93,13 +93,14 @@ export function ModelsModule() {
                   <span className="pj-flow-icon"><Icon size={19} /></span>
                   <strong>{flow.name}</strong>
                   <small>{flow.description}</small>
+                  <small>ID : {flow.flowId}</small>
                   {flow.state !== 'available' ? <em>{flow.state === 'not_configured' ? 'Non connecté' : 'Indisponible'}</em> : flow.cost != null ? <em className="is-ok">{flow.cost} crédits</em> : null}
                 </button>
               )
             })}
           </div>
           <div className="pj-studio-layout">
-            {workflow ? <RunForm key={workflow.key} workflow={workflow} organizations={data.organizations} defaultOrgId={profile.orgId || ''} onCreated={upsert} /> : null}
+            {workflow ? <RunForm key={workflow.key} workflow={workflow} organizations={data.organizations} defaultOrgId={profile.orgId || ''} canImport={data.canImport} onCreated={upsert} /> : null}
             <Panel title="Historique" description="Vos générations et leurs résultats." action={<Button size="sm" variant="ghost" onClick={() => void load()}><RefreshCcw size={14} />Actualiser</Button>}>
               {history.length ? <div className="pj-gen-list">{history.map((item) => <GenerationCard key={item.id} generation={item} />)}</div> : <EmptyBox icon={<Images size={20} />} title="Aucune génération" text="Vos créations apparaîtront ici." />}
             </Panel>
@@ -111,7 +112,7 @@ export function ModelsModule() {
   )
 }
 
-function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflow: StudioWorkflow; organizations: StudioPayload['organizations']; defaultOrgId: string; onCreated: (item: StudioGeneration) => void }) {
+function RunForm({ workflow, organizations, defaultOrgId, canImport, onCreated }: { workflow: StudioWorkflow; organizations: StudioPayload['organizations']; defaultOrgId: string; canImport: boolean; onCreated: (item: StudioGeneration) => void }) {
   const promptInput = workflow.inputs.find(isPromptInput)
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(workflow.inputs.filter((input) => input.type !== 'creation' && input.defaultValue != null).map((input) => [input.id, String(input.defaultValue)])))
   const [promptPreset, setPromptPreset] = useState<PromptPresetKey>(() => DEFAULT_PROMPT_PRESET[workflow.key] ?? 'effect-3d')
@@ -149,6 +150,12 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
     setError('')
     setUploading(input.id)
     try {
+      if (workflow.key === 'photo-3d-360' && file.type.startsWith('image/')) {
+        const bitmap = await createImageBitmap(file)
+        const ratio = bitmap.width / bitmap.height
+        bitmap.close()
+        if (Math.abs(ratio - 2) > 0.02) throw new Error('Pour une vue 360°, l’image doit être équirectangulaire au ratio 2:1.')
+      }
       const uploaded = await uploadImage<Upload>('/api/studio/uploads', file)
       setUploads((current) => ({ ...current, [input.id]: uploaded }))
     } catch (cause) { setError((cause as Error).message) } finally { setUploading(null) }
@@ -184,6 +191,7 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
     <Panel title={workflow.name} description={workflow.description} className="pj-run-panel">
       <form onSubmit={submit} className="space-y-4 p-5">
         {!available ? <Alert tone="warning">{workflow.state === 'not_configured' ? 'Ce workflow sera disponible dès que l’API Magnific sera connectée.' : workflow.reason || 'Ce workflow est momentanément indisponible.'}</Alert> : null}
+        {workflow.state === 'unavailable' && canImport ? <a className="text-sm font-semibold text-brand-700 underline" href="#studio-import-generation">Importer une génération existante</a> : null}
         {workflow.inputs.map((input) => input.type === 'creation' ? (
           <div key={input.id}>
             <p className="mb-1.5 text-xs font-semibold text-ink-700">{input.label}{input.required ? <span className="text-red-500"> *</span> : null}</p>
@@ -270,11 +278,12 @@ function RunForm({ workflow, organizations, defaultOrgId, onCreated }: { workflo
   )
 }
 
-function AssetView({ asset, onPreview }: { asset: StudioAsset; onPreview: (asset: StudioAsset, trigger: HTMLButtonElement) => void }) {
+function AssetView({ asset, isPanorama, onPreview }: { asset: StudioAsset; isPanorama?: boolean; onPreview: (asset: StudioAsset, trigger: HTMLButtonElement) => void }) {
   if (!asset.available) return <div className="pj-asset-expired">Fichier expiré</div>
+  if (isPanorama && asset.width && asset.height && Math.abs(asset.width / asset.height - 2) > 0.02) return <div className="pj-asset-expired">Aperçu masqué : le rendu n’est pas au ratio équirectangulaire 2:1. <a href={asset.downloadUrl} download>Télécharger</a></div>
   return (
     <figure className="pj-asset">
-      {asset.type === 'image' ? (
+      {asset.type === 'image' && isPanorama ? <PanoramaViewer asset={asset} /> : asset.type === 'image' ? (
         <button type="button" className="group relative block w-full cursor-zoom-in text-left" aria-label="Agrandir l’image" onClick={(event) => onPreview(asset, event.currentTarget)}>
           <img src={asset.url} alt="Rendu généré (image fixe)" loading="lazy" />
           <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-ink-950/70 px-2 py-2 text-xs font-semibold text-white">
@@ -286,6 +295,16 @@ function AssetView({ asset, onPreview }: { asset: StudioAsset; onPreview: (asset
       <a href={asset.downloadUrl} download aria-label="Télécharger" className="pj-asset-dl"><Download size={15} /></a>
     </figure>
   )
+}
+
+function PanoramaViewer({ asset }: { asset: StudioAsset }) {
+  const [x, setX] = useState(0); const [zoom, setZoom] = useState(1); const [drag, setDrag] = useState<number | null>(null); const [gyro, setGyro] = useState(false); const ref = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { if (!gyro) return; const onOrientation = (event: DeviceOrientationEvent) => setX(Math.round((event.alpha || 0) * 2)); window.addEventListener('deviceorientation', onOrientation); return () => window.removeEventListener('deviceorientation', onOrientation) }, [gyro])
+  const fullscreen = () => { if (ref.current?.requestFullscreen) void ref.current.requestFullscreen() }
+  return <div ref={ref} className="relative overflow-hidden rounded-xl bg-black" onPointerDown={(event) => { setDrag(event.clientX); event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={(event) => { if (drag !== null) { setX((current) => current + (drag - event.clientX)); setDrag(event.clientX) } }} onPointerUp={() => setDrag(null)} onWheel={(event) => { event.preventDefault(); setZoom((current) => Math.min(3, Math.max(1, current - event.deltaY / 1000))) }}>
+    <img src={asset.url} alt="Vue panoramique 360 degrés" className="block h-56 w-full object-cover" style={{ transform: `translateX(${(-x % 100) / 4}%) scale(${zoom})`, transformOrigin: 'center' }} onError={(event) => { event.currentTarget.alt = 'Aperçu 360 indisponible ; utilisez le téléchargement.' }} />
+    <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1.5"><Button size="sm" variant="outline" onClick={() => setZoom((current) => Math.min(3, current + .25))}>Zoom +</Button><Button size="sm" variant="outline" onClick={() => setZoom((current) => Math.max(1, current - .25))}>Zoom −</Button><Button size="sm" variant="outline" onClick={fullscreen}>Plein écran</Button><Button size="sm" variant="outline" onClick={() => setGyro((current) => !current)}>{gyro ? 'Gyroscope actif' : 'Activer gyroscope'}</Button></div>
+  </div>
 }
 
 function GenerationCard({ generation }: { generation: StudioGeneration }) {
@@ -332,7 +351,7 @@ function GenerationCard({ generation }: { generation: StudioGeneration }) {
       </header>
       {generation.prompt ? <p className="pj-gen-prompt">{generation.prompt}</p> : null}
       {generation.error ? <p className="pj-gen-error"><AlertTriangle size={13} />{generation.error}</p> : null}
-      {generation.assets.length ? <div className="pj-asset-grid">{generation.assets.map((asset) => <AssetView key={asset.id} asset={asset} onPreview={openPreview} />)}</div> : null}
+      {generation.assets.length ? <div className="pj-asset-grid">{generation.assets.map((asset) => <AssetView key={asset.id} asset={asset} isPanorama={generation.workflowKey === 'photo-3d-360'} onPreview={openPreview} />)}</div> : null}
       {generation.assets.some((asset) => asset.temporary && asset.available) ? <p className="pj-gen-note">Copie sécurisée en cours. Téléchargez ce fichier si elle n’aboutit pas : le lien expire après 12 heures.</p> : null}
       {previewAsset && typeof document !== 'undefined' ? createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={closePreview}>
@@ -394,6 +413,7 @@ function ImportPanel({ generations, orgs, onChange }: { generations: StudioGener
   }
 
   return (
+    <div id="studio-import-generation">
     <Panel title="Importer une génération" description="Magnific ne fournit pas de liste des exécutions : l’import se fait par identifiant. Rien n’est visible par un client avant votre affectation." className="mt-5">
       <div className="space-y-4 p-5">
         <form onSubmit={importRun} className="flex flex-col gap-2 sm:flex-row">
@@ -421,5 +441,6 @@ function ImportPanel({ generations, orgs, onChange }: { generations: StudioGener
         })}
       </div>
     </Panel>
+    </div>
   )
 }

@@ -46,6 +46,17 @@ export function createStorage({ supabaseUrl, serviceKey, localRoot }) {
   }
   const unavailable = (status) => httpError(503, status === 404 ? 'stockage privé non configuré : exécutez la migration Studio et sites web' : 'stockage indisponible, réessayez')
 
+  async function status() {
+    if (!remote) return { available: false, configured: false, bucket: STORAGE_BUCKET, message: 'Le stockage Supabase n’est pas configuré.' }
+    try {
+      const response = await fetch(`${supabaseUrl}/storage/v1/bucket/${encodeURIComponent(STORAGE_BUCKET)}`, { headers })
+      if (!response.ok) return { available: false, configured: true, bucket: STORAGE_BUCKET, message: response.status === 404 ? 'Le bucket privé Studio est introuvable.' : 'Le bucket privé Studio est inaccessible.' }
+      return { available: true, configured: true, bucket: STORAGE_BUCKET, message: 'Stockage privé disponible.' }
+    } catch {
+      return { available: false, configured: true, bucket: STORAGE_BUCKET, message: 'Le stockage privé est momentanément inaccessible.' }
+    }
+  }
+
   async function put(path, body, mime) {
     if (!remote) {
       const target = localPath(path)
@@ -81,13 +92,16 @@ export function createStorage({ supabaseUrl, serviceKey, localRoot }) {
   async function serve(res, cors, file, { download = false } = {}) {
     if (remote) {
       const location = await signedUrl(file.storagePath, { download: download ? file.name : undefined })
-      res.writeHead(302, { ...cors, location, 'cache-control': 'private, no-store' })
-      return res.end()
+      const response = await fetch(location)
+      if (!response.ok) throw unavailable(response.status)
+      const content = Buffer.from(await response.arrayBuffer())
+      res.writeHead(200, { ...cors, 'content-type': file.mime, 'content-length': content.length, 'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${encodeURIComponent(file.name)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' })
+      return res.end(content)
     }
     const content = readLocal(file.storagePath)
     res.writeHead(200, { ...cors, 'content-type': file.mime, 'content-length': content.length, 'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${encodeURIComponent(file.name)}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' })
     return res.end(content)
   }
 
-  return { remote, put, signedUrl, readLocal, remove, serve }
+  return { remote, put, signedUrl, readLocal, remove, serve, status }
 }

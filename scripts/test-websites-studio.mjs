@@ -25,7 +25,7 @@ writeFileSync(join(dir, 'db.json'), JSON.stringify({
 }))
 
 /* Faux Magnific, conforme à la forme documentée. */
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)])
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const runs = new Map()
 let runCalls = 0
 let geminiCalls = 0
@@ -103,10 +103,11 @@ async function call(who, method, path, body, raw) {
   const headers = { origin, cookie: cookies[who] || '' }
   if (body !== undefined && !raw) headers['content-type'] = 'application/json'
   const response = await fetch(base + path, { method, headers, redirect: 'manual', body: raw ? body : body === undefined ? undefined : JSON.stringify(body) })
-  const text = await response.text()
+  const bytes = Buffer.from(await response.arrayBuffer())
+  const text = bytes.toString('utf8')
   let data = text
   try { data = JSON.parse(text) } catch {}
-  return { status: response.status, data, text }
+  return { status: response.status, data, text, bytes, headers: response.headers }
 }
 for (const id of ['admin', 'dev', 'dev2', 'design', 'am', 'sales', 'ownerA', 'collabA', 'ownerB', 'agent1']) {
   const response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: `${id}@x.test`, password }) })
@@ -326,6 +327,18 @@ try {
   check('logos: custom style needs a description', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/logos/generate`, { submissionKey: 'l3', style: 'custom' })).status === 400)
   const selected = await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/logo`, { assetId: logos.data.assets[2].id })
   check('logo selected as official', selected.data.logo.id === logos.data.assets[2].id)
+  const derivatives = selected.data.assets.filter((asset) => asset.kind === 'logo-derivative' && asset.generationId === selected.data.logo.id)
+  check('logo selection generates four local derivatives', derivatives.length === 4 && ['monochrome', 'inverse', 'transparent', 'square-1024'].every((name) => derivatives.some((asset) => asset.name.includes(`-${name}.svg`))))
+  check('logo derivatives are downloadable', derivatives.every((asset) => asset.mime === 'image/svg+xml' && asset.width === 1024 && asset.height === 1024 && asset.downloadUrl && asset.url))
+  const reloadedLogo = await call('ownerA', 'GET', `/api/studio/profiles/${pid}`)
+  check('logo derivatives persist after reload', reloadedLogo.data.assets.filter((asset) => asset.kind === 'logo-derivative' && asset.generationId === reloadedLogo.data.logo.id).length === 4)
+  for (const derivative of derivatives) {
+    const downloaded = await call('ownerA', 'GET', derivative.downloadUrl)
+    const visual = downloaded.text
+    check(`logo derivative ${derivative.name} route`, downloaded.status === 200 && downloaded.data?.includes?.('<svg'))
+    if (derivative.name.includes('-monochrome.')) check('logo monochrome keeps contrast', visual.includes('0.2126 0.7152 0.0722') && !visual.includes('0.08 0 0 0 0.08'))
+    if (derivative.name.includes('-transparent.')) check('logo transparent has alpha filter', visual.includes('id="transparent"') && visual.includes('-0.2126 -0.7152 -0.0722 0 1') && visual.includes('fill="none"'))
+  }
   check('logo: product photo cannot be the logo', (await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/logo`, { assetId: product.data.id })).status === 400)
 
   /* Identité de marque */
@@ -335,6 +348,9 @@ try {
   check('brand: unlicensed font refused', (await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/brand`, { ...brandProposal.data.output, typography: { heading: 'Comic Sans', body: 'Inter' } })).status === 400)
   const brandSaved = await call('ownerA', 'PUT', `/api/studio/profiles/${pid}/brand`, { ...brandProposal.data.output, palette: { ...brandProposal.data.output.palette, primary: '#0B4F8A' } })
   check('brand: identity persisted', brandSaved.data.brand.palette.primary === '#0b4f8a' && brandSaved.data.brand.version === 1)
+  const brandPdf = await call('ownerA', 'GET', `/api/studio/profiles/${pid}/brand/export.pdf`)
+  const pdfLatin = brandPdf.bytes.toString('latin1'); const xrefAt = pdfLatin.indexOf('xref\n'); const startxref = Number(pdfLatin.match(/startxref\n(\d+)/)?.[1] || 0); const xrefHeader = pdfLatin.slice(xrefAt).match(/^xref\n0 (\d+)\n/); const xrefSize = Number(xrefHeader?.[1] || 0); const xrefLines = xrefHeader ? pdfLatin.slice(xrefAt + xrefHeader[0].length).split('\n') : []; const xrefValid = xrefAt >= 0 && startxref === xrefAt && xrefSize > 0 && Array.from({ length: xrefSize - 1 }, (_, index) => { const entry = xrefLines[index + 1]; const objectOffset = Number(entry?.slice(0, 10)); return entry?.includes(' n ') && pdfLatin.startsWith(`${index + 1} 0 obj`, objectOffset) }).every(Boolean)
+  check('brand: combined identity PDF exports four pages with WinAnsi and intact xref', brandPdf.status === 200 && brandPdf.headers.get('content-type') === 'application/pdf' && Number(brandPdf.headers.get('content-length')) === brandPdf.bytes.length && brandPdf.bytes.subarray(0, 8).toString() === '%PDF-1.4' && pdfLatin.includes('/WinAnsiEncoding') && pdfLatin.includes('/Count 4') && (pdfLatin.match(/\/Type \/Page \/Parent/g) || []).length === 4 && pdfLatin.endsWith('%%EOF\n') && xrefValid)
   const card = await call('ownerA', 'GET', `/api/studio/profiles/${pid}/brand/documents/card-back`)
   check('brand: business card rendered and isolated', card.status === 200 && card.text.includes('#0b4f8a') && !card.text.includes('<script'))
   check('brand: cover visual generated', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/brand/visuals`, { submissionKey: 'bv1', kind: 'cover' })).data.assets.length === 1)
@@ -342,6 +358,7 @@ try {
   /* Réseaux sociaux */
   const post = await call('ownerA', 'POST', `/api/studio/profiles/${pid}/social`, { submissionKey: 's1', format: 'linkedin-landscape', objective: 'Notoriété', message: 'Ouverture', tone: 'friendly' })
   check('social: caption and image generated', post.status === 201 && post.data.caption && post.data.hashtags.length && post.data.image && post.data.formatSpec.width === 1200)
+  check('social: obvious hashtag typo corrected', (await call('ownerA', 'PATCH', `/api/studio/social/${post.data.id}`, { hashtags: ['#ComicheCasablanca'] })).data.hashtags[0] === '#CornicheCasablanca')
   check('social: unknown format refused', (await call('ownerA', 'POST', `/api/studio/profiles/${pid}/social`, { submissionKey: 's2', format: 'tiktok' })).status === 400)
   check('social: caption edited', (await call('ownerA', 'PATCH', `/api/studio/social/${post.data.id}`, { caption: 'Nouvelle légende' })).data.caption === 'Nouvelle légende')
   check('social: text regenerated as new version', (await call('ownerA', 'POST', `/api/studio/social/${post.data.id}/regenerate`, { part: 'text' })).data.version === 2)

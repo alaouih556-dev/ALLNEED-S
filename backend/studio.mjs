@@ -9,6 +9,7 @@ import { downloadImage, imageEditStatus, magnificConfigured, removeBackground, s
 import { cleanFileName, newStoragePath, readRawBody, sniffImage } from './storage.mjs'
 import { FONTS, SITE_LAYOUTS, SITE_STYLES, previewHeaders, renderBrandDocument, renderNewsletter, renderSite, resolveDesign } from './studio-render.mjs'
 import { safeWebUrl } from './websites.mjs'
+import { brandFileName, brandPackPdf, brandPdf, descriptionDocx, descriptionPdf, documentFileName, zipStore } from './studio-documents.mjs'
 
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code })
 const nowIso = () => new Date().toISOString()
@@ -73,6 +74,9 @@ const AVATAR_IMAGE_SIZES = {
   '2:3 Portrait': 'portrait_2_3',
   '16:9 Landscape': 'widescreen_16_9',
 }
+const AVATAR_IDENTITY_FIELDS = ['name', 'role', 'sector', 'apparentAge', 'nationality', 'height', 'silhouette', 'skinTone', 'hair', 'eyes', 'brows', 'nose', 'makeup', 'style', 'outfit', 'accessories', 'personality', 'colorPalette']
+const AVATAR_REFERENCE_FIELDS = ['faceUrl', 'threeQuarterUrl', 'profileUrl', 'fullBodyUrl', 'environmentUrl', 'passportSheetUrl']
+const AVATAR_STATUSES = ['draft', 'validated']
 
 /* ---------- Validation ---------- */
 function text(value, max, field, required = false) {
@@ -104,6 +108,11 @@ const hex = { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
 const DESCRIPTION_SCHEMA = S(Object.fromEntries(DESCRIPTION_FIELDS.map(([key]) => [key, str])))
 const BRAND_SCHEMA = S({ palette: S({ primary: hex, secondary: hex, accent: hex, background: hex, text: hex }), typography: S({ heading: { type: 'string', enum: FONTS }, body: { type: 'string', enum: FONTS }, hierarchy: str }), rationale: str, tone: str })
 const SOCIAL_SCHEMA = S({ caption: str, callToAction: str, hashtags: { type: 'array', items: str }, imagePrompt: str })
+const cleanSocialHashtag = (tag) => {
+  const value = String(tag ?? '').replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')
+  const corrected = value.replace(/comiche(?=casablanca)/gi, 'Corniche')
+  return `#${corrected}`
+}
 const CARD = { title: str, description: str }
 const SITE_SCHEMA = S({
   seo: S({ title: str, description: str }), hero: S({ kicker: str, headline: str, subheadline: str, ctaLabel: str, secondaryLabel: str }),
@@ -152,6 +161,32 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
   const brandOf = (profile) => db.studioBrands.find((item) => item.profileId === profile.id) || null
   const assetsOf = (profile) => db.studioAssets.filter((item) => item.profileId === profile.id && !item.archived)
   const assetOf = (profile, id) => assetsOf(profile).find((item) => item.id === id) || null
+
+  const avatarPayload = (input = {}, previous = null) => {
+    const base = previous || {}
+    const identity = Object.fromEntries(AVATAR_IDENTITY_FIELDS.map((key) => [key, text(input.identity?.[key] ?? base.identity?.[key], 240, `identité.${key}`)]))
+    const references = Object.fromEntries(AVATAR_REFERENCE_FIELDS.map((key) => [key, text(input.references?.[key] ?? base.references?.[key], 2000, `référence.${key}`)]))
+    const expressions = input.references?.expressions ?? base.references?.expressions ?? {}
+    if (!expressions || typeof expressions !== 'object' || Array.isArray(expressions)) throw httpError(400, 'références.expressions invalides')
+    references.expressions = Object.fromEntries(Object.entries(expressions).slice(0, 24).map(([key, value]) => [text(key, 80, 'expression', true), text(value, 2000, 'URL expression', true)]))
+    const status = input.status ?? base.status ?? 'draft'
+    if (!AVATAR_STATUSES.includes(status)) throw httpError(400, 'statut avatar invalide')
+    return {
+      avatarId: text(input.avatarId ?? base.avatarId, 120, 'avatarId'),
+      identity,
+      masterPrompt: text(input.masterPrompt ?? base.masterPrompt, 12000, 'prompt maître'),
+      negativeRules: Array.isArray(input.negativeRules ?? base.negativeRules) ? (input.negativeRules ?? base.negativeRules).slice(0, 80).map((value) => text(value, 300, 'règle négative', true)) : [],
+      references,
+      status,
+      version: Number.isInteger(input.version ?? base.version) && Number(input.version ?? base.version) > 0 ? Number(input.version ?? base.version) : 1,
+    }
+  }
+  const avatarOut = (item) => ({ id: item.id, organization_id: item.orgId, organizationId: item.orgId, payload: item.payload, created_at: item.createdAt, updated_at: item.updatedAt })
+  const avatarOrgId = (user, requested) => {
+    const orgId = requested ? String(requested) : access.managedOrgIds(user)[0]
+    if (!orgId || (!access.isAdmin(user) && !access.canManageOrg(user, orgId))) throw httpError(403, 'entreprise hors de votre périmètre')
+    return orgId
+  }
 
   /* ---------- Fournisseurs ---------- */
   function providerState() {
@@ -210,7 +245,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     db.studioAssets.push(asset)
     return asset
   }
-  const assetOut = (asset) => asset && ({ id: asset.id, kind: asset.kind, source: asset.source, name: asset.name, mime: asset.mime, size: asset.size, width: asset.width, height: asset.height, provider: asset.provider, createdAt: asset.createdAt, url: `/api/studio/files/${asset.id}`, downloadUrl: `/api/studio/files/${asset.id}?download=1` })
+  const assetOut = (asset) => asset && ({ id: asset.id, kind: asset.kind, source: asset.source, name: asset.name, mime: asset.mime, size: asset.size, width: asset.width, height: asset.height, provider: asset.provider, generationId: asset.generationId || null, createdAt: asset.createdAt, url: `/api/studio/files/${asset.id}`, downloadUrl: `/api/studio/files/${asset.id}?download=1` })
   async function readAsset(asset) {
     if (!storage.remote) return storage.readLocal(asset.storagePath)
     const link = await storage.signedUrl(asset.storagePath, { expiresIn: 120 })
@@ -253,6 +288,38 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     res.end(body)
     return true
   }
+  function sendBinary(res, cors, body, { mime, filename }) {
+    res.writeHead(200, { ...cors, 'content-type': mime, 'content-length': body.length, 'content-disposition': `attachment; filename="${encodeURIComponent(filename)}"`, 'cache-control': 'private, no-store' })
+    res.end(body); return true
+  }
+  function validatePdfBuffer(body, label) {
+    const eof = Buffer.from('%%EOF')
+    if (!Buffer.isBuffer(body) || body.length < 20 || !body.subarray(0, 5).equals(Buffer.from('%PDF-')) || body.lastIndexOf(eof) < Math.max(0, body.length - 64)) {
+      throw httpError(500, `${label} invalide`)
+    }
+    console.info(`[studio] ${label}: ${body.length} octets, PDF valide`)
+    return body
+  }
+
+  async function logoDerivatives(profile, user, source) {
+    const existing = assetsOf(profile).filter((asset) => asset.kind === 'logo-derivative' && asset.generationId === source.id)
+    if (existing.length >= 4) return existing
+    const sourceBuffer = await readAsset(source)
+    const data = sourceBuffer.toString('base64')
+    const variants = [
+      ['monochrome', `<filter id="mono" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/></filter>`, 'mono'],
+      ['inverse', `<filter id="inverse" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0"/></filter>`, 'inverse'],
+      ['transparent', `<filter id="transparent" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 -0.2126 -0.7152 -0.0722 0 1"/></filter>`, 'transparent'],
+      ['square-1024', '', 'square'],
+    ]
+    const created = []
+    for (const [name, filter, mode] of variants) {
+      const filterId = mode === 'mono' ? 'mono' : mode === 'inverse' ? 'inverse' : mode === 'transparent' ? 'transparent' : ''
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none"><defs>${filter}</defs><image width="1024" height="1024" preserveAspectRatio="xMidYMid meet" href="data:${source.mime};base64,${data}"${filterId ? ` filter="url(#${filterId})"` : ''}/></svg>`
+      created.push(await saveImage(profile, user, { buffer: Buffer.from(svg), mime: 'image/svg+xml', ext: 'svg' }, 'logo-derivative', { generationId: source.id, provider: 'local-svg', name: `${profile.companyName}-logo-${name}.svg`, width: 1024, height: 1024 }))
+    }
+    return created
+  }
 
   /* ---------- Sorties ---------- */
   const profileOut = (profile, user) => {
@@ -263,12 +330,13 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
       organizationName: orgName(profile.orgId), ownerName: nameOf(profile.ownerId), isProspect: !profile.orgId,
       logo: assetOut(logo), logoProposals: (profile.logoProposals || []).map((id) => assetOut(assetOf(profile, id))),
       brand: brand ? { palette: brand.palette, typography: brand.typography, rationale: brand.rationale, tone: brand.tone, version: brand.version, updatedAt: brand.updatedAt } : null,
-      assets: assetsOf(profile).filter((asset) => ASSET_KINDS.includes(asset.kind) || ['photo', 'avatar', 'brand', 'site', 'social', 'logo'].includes(asset.kind)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(assetOut),
+      assets: assetsOf(profile).filter((asset) => ASSET_KINDS.includes(asset.kind) || ['photo', 'avatar', 'brand', 'site', 'social', 'logo', 'logo-derivative'].includes(asset.kind)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(assetOut),
       canAttach: !profile.orgId && (access.isAdmin(user) || access.managedOrgIds(user).length > 0),
       completion: {
         profile: Boolean(profile.companyName && profile.description), descriptions: Boolean(profile.descriptions?.shortDescription), logo: Boolean(logo), brand: Boolean(brand),
         social: db.studioSocialPosts.some((item) => item.profileId === profile.id && !item.archived), site: db.studioWebsites.some((item) => item.profileId === profile.id && !item.archived),
         newsletter: db.studioNewsletters.some((item) => item.profileId === profile.id && !item.archived), photo: db.studioGenerations.some((item) => item.profileId === profile.id && item.type === 'photo' && item.status === 'completed'),
+        models: false, pro: false, avatar: db.studioAvatars.some((item) => item.orgId === profile.orgId && item.payload?.status === 'validated'), library: Boolean(db.studioGenerations.some((item) => item.profileId === profile.id)),
       },
     }
   }
@@ -411,7 +479,10 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     if (mode === 'remove-background' && !source) throw httpError(400, 'choisissez la photo à détourer')
     const running = db.studioGenerations.filter((item) => item.ownerId === user.id && item.status === 'running' && item.taskId)
     if (running.length >= MAX_RUNNING_TASKS_PER_USER) throw httpError(429, `${MAX_RUNNING_TASKS_PER_USER} retouches sont déjà en cours`)
-    if (source && !storage.remote) throw httpError(503, 'La retouche d’une photo existante nécessite le stockage Supabase (lien sécurisé lisible par Magnific).', 'STORAGE_REQUIRED')
+    if (source) {
+      const storageState = await storage.status()
+      if (!storageState.available) throw httpError(503, `${storageState.message} La génération depuis une description reste disponible.`, 'STORAGE_REQUIRED')
+    }
     const description = [PHOTO_MODES[mode], category && `catégorie : ${category}`, style && `style : ${style}`, prompt].filter(Boolean).join('. ')
     return guarded(user, `${profile.id}:photo`, () => runGeneration(newGeneration(id, profile, user, 'photo', 'magnific', { mode, category, style, prompt, sourceAssetId: source?.id || null }), user, async (generation) => {
       if (source) {
@@ -570,7 +641,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     const { value } = await geminiJson({ system: SYSTEM(profile.language), schema: SOCIAL_SCHEMA, prompt: `Rédige une publication ${spec.platform} (${spec.label}) avec un ton ${TONES[i.tone]}.\n${context(profile)}\nObjectif : ${i.objective || 'visibilité'}\nMessage : ${i.message || '—'}\nProduit ou service : ${i.product || '—'}${i.prompt ? `\nConsignes : ${i.prompt}` : ''}\nRends aussi imagePrompt : une description en anglais d’un visuel publicitaire sans texte incrusté.` })
     post.caption = aiText(value.caption, 2200)
     post.callToAction = aiText(value.callToAction, 200)
-    post.hashtags = (Array.isArray(value.hashtags) ? value.hashtags : []).map((tag) => `#${String(tag).replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((tag) => tag.length > 2).slice(0, 15)
+    post.hashtags = (Array.isArray(value.hashtags) ? value.hashtags : []).map(cleanSocialHashtag).filter((tag) => tag.length > 2).slice(0, 15)
     post.imagePrompt = aiText(value.imagePrompt, 1500)
     if (!post.caption) throw httpError(502, 'Gemini n’a renvoyé aucune légende', 'EMPTY')
   }
@@ -914,7 +985,8 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     const M = req.method
     const send = (code, body) => { json(res, code, body, cors); return true }
     const ours = /^\/(config|admin\/|profiles|files\/|jobs\/|sites\/|newsletters\/|social\/|creations)/.test(path)
-    if (!ours) return false
+    const oursWithAvatars = ours || /^\/avatars(?:\/|$)/.test(path)
+    if (!oursWithAvatars) return false
     // Un développeur n'ouvre que l'aperçu du mini-site joint à une demande qui lui est assignée.
     const developerPreview = access.isDeveloper(user) && /^\/sites\/[^/]+(\/preview)?$/.test(path) && M === 'GET'
     if (!access.canUseStudio(user) && !developerPreview) return send(403, { error: 'accès non autorisé' })
@@ -922,12 +994,56 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
     let m
 
     if (path === '/config' && M === 'GET') {
+      const storageState = await storage.status()
       return send(200, {
         ...providerState(), isAdmin, isClient: access.isClient(user),
         organizations: access.isClient(user) ? [] : access.managedOrgIds(user).map((id) => ({ id, name: orgName(id) })).filter((org) => org.name),
         options: { logoStyles: Object.keys(LOGO_STYLES), socialFormats: SOCIAL_FORMATS, photoModes: Object.keys(PHOTO_MODES), siteStyles: SITE_STYLES, siteSections: SITE_SECTIONS, newsletterTypes: NEWSLETTER_TYPES, tones: TONES, fonts: FONTS, descriptionFields: DESCRIPTION_FIELDS.map(([key, label, max]) => ({ key, label, max })) },
-        storageRemote: storage.remote,
+        storageRemote: storage.remote, storage: storageState,
       })
+    }
+
+    /* Passeports d’identité : table dédiée, toujours filtrée par organization_id. */
+    if (path === '/avatars' && M === 'GET') {
+      const requested = url.searchParams.get('organization_id') || url.searchParams.get('organizationId')
+      const orgId = avatarOrgId(user, requested)
+      return send(200, db.studioAvatars.filter((item) => item.orgId === orgId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(avatarOut))
+    }
+    if (path === '/avatars' && M === 'POST') {
+      const body = await readBody(req)
+      const orgId = avatarOrgId(user, body.organization_id || body.organizationId)
+      const payload = avatarPayload(body.payload || body)
+      const now = nowIso()
+      const item = { id: newId('sta'), orgId, payload, createdAt: now, updatedAt: now }
+      db.studioAvatars.push(item); saveDb(db)
+      audit('studio.avatar.created', { by: user.id, avatar: item.id, org: orgId })
+      return send(201, avatarOut(item))
+    }
+    if ((m = path.match(/^\/avatars\/([^/]+)$/))) {
+      const item = db.studioAvatars.find((row) => row.id === m[1])
+      if (!item || (!access.isAdmin(user) && !access.canManageOrg(user, item.orgId))) throw httpError(404, 'passeport avatar introuvable')
+      if (M === 'GET') return send(200, avatarOut(item))
+      if (M === 'DELETE') {
+        db.studioAvatars = db.studioAvatars.filter((row) => row.id !== item.id); saveDb(db)
+        audit('studio.avatar.deleted', { by: user.id, avatar: item.id, org: item.orgId })
+        return send(200, { ok: true })
+      }
+      if (M === 'PATCH') {
+        const body = await readBody(req)
+        const previous = item.payload
+        const nextInput = { ...previous, ...(body.payload || body) }
+        // Le prompt maître est verrouillé après création : il ne peut être remplacé par PATCH.
+        // Le prompt est verrouillé dès qu’il existe ou que le passeport est validé.
+        // Un ancien brouillon vide peut toutefois être initialisé par le flux formulaire → génération → validation.
+        if (previous.masterPrompt || previous.status === 'validated') nextInput.masterPrompt = previous.masterPrompt
+        const next = avatarPayload(nextInput, previous)
+        const validated = next.status === 'validated' && previous.status !== 'validated'
+        const major = body.major === true || validated
+        next.version = major ? (previous.version || 1) + 1 : (previous.version || 1)
+        item.payload = next; item.updatedAt = nowIso(); saveDb(db)
+        audit('studio.avatar.updated', { by: user.id, avatar: item.id, org: item.orgId, version: next.version, status: next.status })
+        return send(200, avatarOut(item))
+      }
     }
     if (path === '/admin/settings' && M === 'PATCH') {
       if (!isAdmin) throw httpError(403, 'réservé à l’administration')
@@ -1020,6 +1136,8 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         return send(201, assetOut(asset))
       }
       if (sub === 'descriptions/generate' && M === 'POST') return send(201, generationOut(await generateDescriptions(profile, user, await readBody(req))))
+      if (sub === 'descriptions/export.pdf' && M === 'GET') return sendBinary(res, cors, descriptionPdf(profile, DESCRIPTION_FIELDS, profile.descriptions), { mime: 'application/pdf', filename: documentFileName(profile.companyName, 'pdf') })
+      if (sub === 'descriptions/export.docx' && M === 'GET') return sendBinary(res, cors, descriptionDocx({ ...profile, organizationName: orgName(profile.orgId) }, DESCRIPTION_FIELDS, profile.descriptions), { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename: documentFileName(profile.companyName, 'docx') })
       if (sub === 'descriptions' && M === 'PUT') {
         const body = await readBody(req)
         profile.descriptions = Object.fromEntries(DESCRIPTION_FIELDS.map(([key, label, max]) => [key, text(body[key], max, label)]))
@@ -1034,6 +1152,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         const asset = assetOf(profile, String(body.assetId || ''))
         if (!asset || !['logo', 'logo-upload'].includes(asset.kind)) throw httpError(400, 'logo invalide')
         profile.logoAssetId = asset.id
+        await logoDerivatives(profile, user, asset)
         profile.updatedAt = nowIso()
         saveDb(db)
         audit('studio.logo.selected', { by: user.id, profile: profile.id, asset: asset.id })
@@ -1056,6 +1175,14 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         return send(200, profileOut(profile, user))
       }
       if (sub === 'brand/visuals' && M === 'POST') return send(201, generationOut(await generateBrandVisual(profile, user, await readBody(req))))
+      if (sub === 'brand/export.pdf' && M === 'GET') {
+        const brand = brandOf(profile)
+        if (!brand) throw httpError(409, 'enregistrez d’abord la palette et la typographie')
+        const logo = profile.logoAssetId ? assetOf(profile, profile.logoAssetId) : null
+        const logoBuffer = logo ? await readAsset(logo) : null
+        const pdf = validatePdfBuffer(brandPackPdf(profile, brand, logoBuffer, logo?.mime, logo?.width, logo?.height), 'charte graphique')
+        return sendBinary(res, cors, pdf, { mime: 'application/pdf', filename: brandFileName(profile.companyName) })
+      }
       if ((m = sub.match(/^brand\/documents\/(card-front|card-back|letterhead|presentation)$/)) && M === 'GET') {
         const brand = brandOf(profile)
         if (!brand) throw httpError(409, 'enregistrez d’abord la palette et la typographie')
@@ -1063,6 +1190,13 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         const download = url.searchParams.get('download') === '1'
         const { logo } = await imageSources({ logo: profile.logoAssetId }, origin, { download })
         return sendDocument(res, cors, renderBrandDocument({ kind: m[1], profile, brand: { ...brand, descriptions: profile.descriptions }, logo }), origin, { download, filename: `${profile.companyName}-${m[1]}.html` })
+      }
+      if (sub === 'brand/export.zip' && M === 'GET') {
+        const brand = brandOf(profile)
+        if (!brand) throw httpError(409, 'enregistrez d’abord la palette et la typographie')
+        const origin = requestOrigin(req); const files = {}
+        for (const kind of ['card-front', 'card-back', 'letterhead', 'presentation']) files[`pack-identite/${kind}.html`] = renderBrandDocument({ kind, profile, brand: { ...brand, descriptions: profile.descriptions }, logo: await imageSources({ logo: profile.logoAssetId }, origin, { download: false }).then((value) => value.logo) })
+        return sendBinary(res, cors, zipStore(files), { mime: 'application/zip', filename: `${profile.companyName}-pack-identite.zip` })
       }
       if (sub === 'social' && M === 'GET') return send(200, db.studioSocialPosts.filter((item) => item.profileId === profile.id && !item.archived).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(socialOut))
       if (sub === 'social' && M === 'POST') return send(201, socialOut(await generateSocial(profile, user, await readBody(req))))
@@ -1190,7 +1324,7 @@ export function createStudio({ db, saveDb, json, readBody, audit, access, storag
         const body = await readBody(req)
         if ('caption' in body) post.caption = text(body.caption, 2200, 'légende', true)
         if ('callToAction' in body) post.callToAction = text(body.callToAction, 200, 'appel à l’action')
-        if ('hashtags' in body) { if (!Array.isArray(body.hashtags) || body.hashtags.length > 30) throw httpError(400, 'hashtags invalides'); post.hashtags = body.hashtags.map((tag) => `#${String(tag).replace(/[^\p{L}\p{N}_]/gu, '')}`).filter((tag) => tag.length > 1) }
+        if ('hashtags' in body) { if (!Array.isArray(body.hashtags) || body.hashtags.length > 30) throw httpError(400, 'hashtags invalides'); post.hashtags = body.hashtags.map(cleanSocialHashtag).filter((tag) => tag.length > 1) }
         if (body.archived === true) post.archived = true
         post.updatedAt = nowIso()
         saveDb(db)

@@ -10,6 +10,10 @@ export const STUDIO_FLOWS = [
   { key: 'photo-3d-ad', flowId: 'y3z0PW9xJI', name: 'Photo → modèle 3D + visuel publicitaire', description: 'Passez d’une photo à un rendu 3D et à un visuel publicitaire.' },
   { key: 'photo-3d-360', flowId: 'xSEKjfWKMO', name: 'Photo → 3D + 360°', description: 'Générez une présentation 3D et 360° à partir d’une photo.' },
 ]
+for (const flow of STUDIO_FLOWS) {
+  const envKey = `MAGNIFIC_FLOW_${flow.key.replaceAll('-', '_').toUpperCase()}`
+  if (process.env[envKey]?.trim()) flow.flowId = process.env[envKey].trim()
+}
 const API_TIMEOUT_MS = 20_000
 const DEFINITION_TTL_MS = 10 * 60_000
 const SYNC_INTERVAL_MS = 3_000
@@ -295,10 +299,11 @@ export function createMagnific({ db, saveDb, json, readBody, audit, access, stor
   async function workflows(user) {
     const configured = Boolean(apiKey())
     const list = await Promise.all(STUDIO_FLOWS.map(async (flow) => {
-      const base = { key: flow.key, name: flow.name, description: flow.description }
+      const base = { key: flow.key, flowId: flow.flowId, name: flow.name, description: flow.description }
       if (!configured) return { ...base, state: 'not_configured', inputs: [] }
       const spec = await definition(flow)
-      return { ...base, state: spec.state, reason: spec.reason || null, inputs: spec.inputs.map(({ default: value, ...field }) => ({ ...field, defaultValue: value })), ...(access.isAdmin(user) ? { cost: spec.cost ?? null } : {}) }
+      const reason = spec.reason ? `${spec.reason} (ID : ${flow.flowId}). Configurez ${`MAGNIFIC_FLOW_${flow.key.replaceAll('-', '_').toUpperCase()}`} avec un slug exposé, ou importez une génération existante.` : null
+      return { ...base, state: spec.state, reason, inputs: spec.inputs.map(({ default: value, ...field }) => ({ ...field, defaultValue: value })), ...(access.isAdmin(user) ? { cost: spec.cost ?? null } : {}) }
     }))
     const membersOf = (id) => db.users.filter((item) => item.active !== false && access.isClient(item) && (item.orgIds || []).includes(id)).map((item) => ({ id: item.id, name: item.name || item.email }))
     const organizations = access.isClient(user) ? [] : access.managedOrgIds(user).map((id) => ({ id, name: orgName(id), ...(access.isAdmin(user) ? { users: membersOf(id) } : {}) })).filter((org) => org.name)

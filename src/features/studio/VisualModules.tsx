@@ -143,8 +143,11 @@ export function PhotoModule() {
       <FilesPanel profile={profile} onChange={setProfile} kinds={['product-photo']} />
       <Panel title="Nouvelle photo">
         <div className="space-y-4 p-5">
+          <Alert tone={config.storage.available ? 'success' : 'info'} title={config.storage.available ? 'Retouche et détourage disponibles' : 'Retouche et détourage indisponibles'}>
+            {config.storage.available ? 'Le stockage privé est prêt pour les photos source.' : `${config.storage.message} La génération texte → image Magnific reste disponible sans photo source.`}
+          </Alert>
           <Field label="Rendu souhaité"><Chips value={form.mode} options={config.options.photoModes} labels={PHOTO_MODE_LABEL} onChange={(value) => set('mode', value)} /></Field>
-          <Field label="Photo source" hint={config.storageRemote ? 'Avec une photo, le produit est conservé et seul le décor change.' : 'La retouche d’une photo existante nécessite le stockage Supabase. Sans photo source, l’image est créée à partir de votre description.'}>
+          <Field label="Photo source" hint={config.storage.available ? 'Avec une photo, le produit est conservé et seul le décor change.' : 'Indisponible tant que le stockage privé n’est pas prêt. Sans photo source, l’image est créée à partir de votre description.'}>
             <div className="st-source-pick">
               <button type="button" className={cn(!form.sourceAssetId && 'is-on')} onClick={() => set('sourceAssetId', '')}>Sans photo</button>
               {sources.map((asset) => <button key={asset.id} type="button" className={cn(form.sourceAssetId === asset.id && 'is-on')} onClick={() => set('sourceAssetId', asset.id)} aria-label={`Utiliser ${asset.name}`}><img src={asset.url} alt="" /></button>)}
@@ -156,7 +159,7 @@ export function PhotoModule() {
             <Field label="Consigne personnalisée" className="st-span"><Textarea rows={2} maxLength={1500} value={form.prompt} onChange={(event) => set('prompt', event.target.value)} /></Field>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <GenerateButton busy={generate.busy} disabled={!ready || (needsSource && !form.sourceAssetId) || (form.mode === 'custom' && !form.prompt.trim())} onClick={() => void run()}>Générer la photo</GenerateButton>
+            <GenerateButton busy={generate.busy} disabled={!ready || (Boolean(form.sourceAssetId) && !config.storage.available) || (needsSource && !form.sourceAssetId) || (form.mode === 'custom' && !form.prompt.trim())} onClick={() => void run()}>Générer la photo</GenerateButton>
             {needsSource && !form.sourceAssetId ? <small className="text-xs text-ink-500">Choisissez la photo à détourer.</small> : null}
           </div>
           <ErrorLine error={generate.error} />

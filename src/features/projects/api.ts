@@ -33,7 +33,7 @@ export type WebsiteMeta = {
 export type ImportedSite = { id: string; name: string; url: string; deliveredAt: string | null; organizationName: string; reviewStatus?: string; orgId?: string | null; sourceId?: string }
 
 export type StudioInput = { id: string; label: string; type: string; required: boolean; defaultValue: unknown; mediaType: string | null; multiline: boolean; options: Array<{ value: string; label: string }> }
-export type StudioWorkflow = { key: string; name: string; description: string; state: 'available' | 'unavailable' | 'unsupported' | 'not_configured'; reason?: string | null; inputs: StudioInput[]; cost?: number | null }
+export type StudioWorkflow = { key: string; flowId: string; name: string; description: string; state: 'available' | 'unavailable' | 'unsupported' | 'not_configured'; reason?: string | null; inputs: StudioInput[]; cost?: number | null }
 export type StudioPayload = { configured: boolean; workflows: StudioWorkflow[]; organizations: Array<{ id: string; name: string; users?: Array<{ id: string; name: string }> }>; canImport: boolean }
 export type StudioAsset = { id: string; type: 'image' | 'video' | 'audio'; width: number | null; height: number | null; duration: number | null; available: boolean; temporary: boolean; expiresAt: string | null; url: string; downloadUrl: string }
 export type StudioGeneration = {

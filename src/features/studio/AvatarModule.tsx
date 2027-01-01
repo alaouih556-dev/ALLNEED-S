@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Check, Download, Loader2, Mic, Save, Sparkles, Square, Trash2, UserRound } from 'lucide-react'
 import { Alert, Button, Field, Input, Select } from '@/components/ui'
 import { EmptyBox, LoadingRows, Panel } from '@/components/admin-kit'
-import { api, errorMessage, formatDate, postJson, type Generation } from './api'
+import { api, downloadFileUrl, errorMessage, formatDate, postJson, type AvatarPassport as AvatarPassportRecord, type Generation } from './api'
 import { ErrorLine, ModuleHeader, ProviderNotice, useAction, useProviderReady, useStudio } from './kit'
 import animeThumbnail from './assets/avatar-style-anime.webp'
 import illustrationThumbnail from './assets/avatar-style-illustration.webp'
 import threeDThumbnail from './assets/avatar-style-3d.webp'
 import photorealisticThumbnail from './assets/avatar-style-photorealistic.webp'
+import { AvatarPassport } from './AvatarPassport'
 
 type AvatarForm = {
   persona: string
@@ -380,6 +381,11 @@ export function AvatarModule() {
   const { profile } = useStudio()
   const [form, setForm] = useState<AvatarForm>(INITIAL_FORM)
   const [history, setHistory] = useState<Generation[] | null>(null)
+  const [generatedAvatarId, setGeneratedAvatarId] = useState('')
+  const [passportUnlocked, setPassportUnlocked] = useState(false)
+  const [passportError, setPassportError] = useState('')
+  const [passportBusy, setPassportBusy] = useState(false)
+  const passportAnchor = useRef<HTMLDivElement | null>(null)
   const [historyError, setHistoryError] = useState('')
   const [recordingError, setRecordingError] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -396,11 +402,19 @@ export function AvatarModule() {
   const voiceUrl = useRef<string | null>(null)
   const generate = useAction()
   const ready = useProviderReady(['gemini', 'magnific'])
+  useEffect(() => {
+    if (!passportUnlocked && !generatedAvatarId) return
+    const timer = window.setTimeout(() => passportAnchor.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+    return () => window.clearTimeout(timer)
+  }, [generatedAvatarId, passportUnlocked])
 
   useEffect(() => {
     mounted.current = true
     setForm(INITIAL_FORM)
     setHistory(null)
+    setGeneratedAvatarId('')
+    setPassportUnlocked(false)
+    setPassportError('')
     setHistoryError('')
     setSaveError('')
     setSavedAt('')
@@ -542,9 +556,80 @@ export function AvatarModule() {
     }
   }
 
+  const passportPayload = (generation: Generation, values: AvatarForm) => {
+    const gender = values.gender === 'custom' ? values.customGender : values.gender
+    const skinTone = SKIN_TONES.find((option) => option.value === values.skinTone)?.label || values.skinTone
+    const hairStyle = values.hairStyle === 'custom' ? values.customHairStyle : values.hairStyle
+    const hairColor = values.hairColor === 'custom' ? values.customHairColor : values.hairColor
+    const expression = values.expression === 'custom' ? values.customExpression : values.expression
+    const artStyle = ART_STYLES.find((style) => style.value === values.artStyle) || ART_STYLES[0]
+    const background = values.backgroundType === 'custom' ? values.customBackground : values.backgroundType
+    const lighting = `lumière naturelle ${values.daylightLevel} %, softbox ${values.softboxLevel} %, cinématique chaude ${values.cinematicLevel} %`
+    const clothing = [values.dressCode.join(', '), values.upperGarment, values.distinctiveDetails].filter(Boolean).join('; ')
+    const palette = [
+      ...values.clothingPalette.map((value) => CLOTHING_COLORS.find((option) => option.value === value)?.color || value),
+      ...values.brandPalette.map((value) => BRAND_PALETTES.find((option) => option.value === value)?.color || value),
+      ...(values.useCustomBrandColor ? [values.customBrandColor] : []),
+    ].join(', ')
+    const imageUrl = generation.assets[0]?.url || ''
+    const prompt = typeof generation.output?.prompt === 'string' ? generation.output.prompt : ''
+    return {
+      identity: {
+        name: `${profile.companyName} — ${values.personaDetails || values.persona}`,
+        role: `${gender} · ${values.personaDetails || values.persona}`,
+        sector: profile.sector || '', apparentAge: '', nationality: '', height: '', silhouette: 'average',
+        skinTone: `${skinTone}${values.skinHex ? ` (${values.skinHex})` : ''}`,
+        hair: `${hairStyle} · ${hairColor}${values.hairHex ? ` (${values.hairHex})` : ''}`,
+        eyes: '', brows: '', nose: '', makeup: '',
+        style: `${artStyle.label} · ${expression} · ${values.framing} · ${values.aspectRatio} · arrière-plan : ${background} · éclairage : ${lighting}`,
+        outfit: clothing, accessories: values.distinctiveDetails,
+        personality: `${values.voiceStyle}${values.voiceDetails ? ` · ${values.voiceDetails}` : ''} · langue ${values.language}`,
+        colorPalette: palette,
+      },
+      masterPrompt: prompt,
+      negativeRules: ['No lettering, logos or watermarks', 'No extra people', 'No distorted anatomy'],
+      avatarId: generation.id,
+      references: { faceUrl: imageUrl, threeQuarterUrl: '', profileUrl: '', fullBodyUrl: '', environmentUrl: '', passportSheetUrl: imageUrl, expressions: {} },
+      status: 'validated' as const,
+      version: 1,
+    }
+  }
+
+  const validateAvatarAndCreatePassport = async () => {
+    const generation = history?.find((item) => item.id === generatedAvatarId)
+    if (!generation || generation.status !== 'completed') { setPassportError('Générez un avatar terminé avant de créer son passeport.'); return }
+    if (!profile.orgId) { setPassportError('Ce profil doit être rattaché à une organisation avant de créer un passeport.'); return }
+    setPassportBusy(true)
+    setPassportError('')
+    try {
+      const payload = passportPayload(generation, form)
+      const existing = await api<AvatarPassportRecord[]>(`/api/studio/avatars?organization_id=${encodeURIComponent(profile.orgId)}`)
+      const dedicated = existing.find((row) => row.payload.avatarId === generation.id)
+      if (dedicated) await postJson<AvatarPassportRecord>(`/api/studio/avatars/${dedicated.id}`, { payload, major: true }, 'PATCH')
+      else await postJson<AvatarPassportRecord>('/api/studio/avatars', { organization_id: profile.orgId, payload })
+      setPassportUnlocked(true)
+    } catch (cause) { setPassportError(errorMessage(cause)) } finally { setPassportBusy(false) }
+  }
+
+  const downloadAvatar = async (asset: Generation['assets'][number]) => {
+    try {
+      await downloadFileUrl(asset.downloadUrl || asset.url, `avatar-${profile.companyName || 'studio'}-${asset.id}.png`)
+    } catch (cause) {
+      setHistoryError(errorMessage(cause))
+    }
+  }
+
+  const selectAvatar = (item: Generation) => {
+    setGeneratedAvatarId(item.id)
+    setPassportUnlocked(true)
+    setPassportError('')
+  }
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setHistoryError('')
+    setPassportUnlocked(false)
+    setPassportError('')
     const gender = form.gender === 'custom' ? form.customGender : form.gender
     const skinToneMap: Record<string, string> = { fair: 'fair', olive: 'olive', tan: 'brown', deep: 'deep brown', custom: 'custom' }
     const skinTone = skinToneMap[form.skinTone] || 'custom'
@@ -599,7 +684,10 @@ export function AvatarModule() {
       voiceDetails: form.voiceStyle === 'custom' ? form.voiceDetails : '',
       ...(voiceSample ? { voiceMetadata: { mimeType: voiceSample.mimeType, durationMs: voiceSample.durationMs, sizeBytes: voiceSample.sizeBytes } } : {}),
     }))
-    if (result) setHistory((rows) => [result, ...(rows || []).filter((row) => row.id !== result.id)])
+    if (result) {
+      setGeneratedAvatarId(result.id)
+      setHistory((rows) => [result, ...(rows || []).filter((row) => row.id !== result.id)])
+    }
     else {
       api<Generation[]>(`/api/studio/profiles/${profile.id}/generations?type=avatar`)
         .then(setHistory)
@@ -608,7 +696,7 @@ export function AvatarModule() {
   }
 
   const choices = (options: readonly Choice[]) => options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)
-  const previewGeneration = history?.[0] || null
+  const previewGeneration = history?.find((item) => item.id === generatedAvatarId) || history?.[0] || null
   const previewAsset = previewGeneration?.assets[0] || null
   const previewRatio = previewAsset?.width && previewAsset.height
     ? `${previewAsset.width} / ${previewAsset.height}`
@@ -616,6 +704,7 @@ export function AvatarModule() {
 
   return (
     <div className="min-w-0 space-y-5 overflow-visible">
+      <div ref={passportAnchor}><AvatarPassport enabled={passportUnlocked} avatarId={generatedAvatarId} onCreate={() => void validateAvatarAndCreatePassport()} /></div>
       <ModuleHeader icon={<UserRound size={20} />} title="Création visuelle d’avatar — spécifications" description="Définissez l’identité visuelle de votre avatar." />
       <ProviderNotice needs={['gemini', 'magnific']} />
       <Panel className="min-w-0 overflow-visible" title="Nouvel avatar" description="Définissez chaque détail du portrait, puis générez et enregistrez vos spécifications.">
@@ -830,9 +919,7 @@ export function AvatarModule() {
                   </div>
                   {previewGeneration?.error ? <Alert tone="danger" className="mt-3">{previewGeneration.error}</Alert> : null}
                   {previewAsset ? (
-                    <a className="mt-3 inline-flex" href={previewAsset.downloadUrl} download>
-                      <Button size="sm" variant="outline"><Download size={13} />Télécharger</Button>
-                    </a>
+                    <Button className="mt-3" size="sm" variant="outline" onClick={() => void downloadAvatar(previewAsset)}><Download size={13} />Télécharger l’avatar</Button>
                   ) : null}
                 </section>
 
@@ -883,6 +970,11 @@ export function AvatarModule() {
                   {savedAt ? <p className="text-center text-xs text-ink-500">Enregistré le {formatDate(savedAt)}</p> : null}
                   <ErrorLine error={generate.error} />
                   <ErrorLine error={saveError} />
+                  <ErrorLine error={passportError} />
+                  {history?.some((item) => item.id === generatedAvatarId && item.status === 'completed') ? <Button className="w-full justify-center" type="button" variant="outline" disabled={passportBusy} onClick={() => void validateAvatarAndCreatePassport()}>
+                    {passportBusy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                    {passportBusy ? 'Création du passeport…' : 'Valider l’avatar et créer le passeport'}
+                  </Button> : null}
                 </section>
               </div>
             </aside>
@@ -895,7 +987,7 @@ export function AvatarModule() {
         {history === null ? <div className="p-5"><LoadingRows count={2} /></div> : history.length ? (
           <div className="st-photo-list p-5">
             {history.map((item) => (
-              <article key={item.id} className="st-photo">
+              <article key={item.id} className="st-photo cursor-pointer" onClick={() => selectAvatar(item)}>
                 <header><b>{item.status === 'failed' ? 'Avatar non généré' : 'Avatar IA'}</b><small>{formatDate(item.createdAt)}</small></header>
                 {item.error ? <Alert tone="danger">{item.error}</Alert> : null}
                 {item.assets[0] ? (
@@ -903,7 +995,7 @@ export function AvatarModule() {
                     <div className="flex min-h-64 items-center justify-center overflow-hidden rounded-xl bg-ink-50 p-3 sm:min-h-96">
                       <img src={item.assets[0].url} alt="Avatar généré" className="max-h-[520px] max-w-full rounded-lg object-contain" />
                     </div>
-                    <a href={item.assets[0].downloadUrl} download><Button size="sm" variant="outline"><Download size={13} />Télécharger</Button></a>
+                    <Button size="sm" variant="outline" onClick={() => void downloadAvatar(item.assets[0])}><Download size={13} />Télécharger</Button>
                   </>
                 ) : null}
               </article>

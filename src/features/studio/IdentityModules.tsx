@@ -15,6 +15,7 @@ export function DescriptionsModule() {
   const [instructions, setInstructions] = useDraft('descriptions.instructions', '')
   const [copied, setCopied] = useState('')
   const [saved, setSaved] = useState(false)
+  const [exportFormat, setExportFormat] = useState<'pdf' | 'md' | 'docx'>('pdf')
   const generate = useAction()
   const save = useAction()
   const ready = useProviderReady(['gemini'])
@@ -26,7 +27,17 @@ export function DescriptionsModule() {
     setSaved(false)
   })
   const persist = () => save.run(async () => { setProfile(await postJson<Profile>(`/api/studio/profiles/${profile.id}/descriptions`, values, 'PUT')); setSaved(true) })
-  const exportAll = () => downloadText(`${profile.companyName}-descriptions.md`, fields.filter((field) => values[field.key]).map((field) => `## ${field.label}\n\n${values[field.key]}`).join('\n\n'), 'text/markdown')
+  const exportAll = (format: 'pdf' | 'md' | 'docx') => {
+    setExportFormat(format)
+    if (format === 'md') return downloadText(`${profile.companyName}-descriptions.md`, fields.filter((field) => values[field.key]).map((field) => `## ${field.label}\n\n${values[field.key]}`).join('\n\n'), 'text/markdown')
+    const link = document.createElement('a')
+    link.href = `/api/studio/profiles/${profile.id}/descriptions/export.${format}`
+    link.download = `${profile.companyName}-descriptions.${format}`
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  }
   const copy = async (key: string, value: string) => { if (await copyText(value)) { setCopied(key); setTimeout(() => setCopied(''), 1500) } }
 
   return (
@@ -41,7 +52,7 @@ export function DescriptionsModule() {
         <div className="px-5 pb-4"><ErrorLine error={generate.error} /><p className="text-xs text-ink-500">L’IA n’invente ni chiffres, ni certifications, ni avis clients : relisez et complétez avant d’enregistrer.</p></div>
       </Panel>
       {filled ? (
-        <Panel title="Contenus" description="Modifiez librement chaque texte avant de l’enregistrer." action={<div className="flex gap-2"><Button size="sm" variant="ghost" onClick={exportAll}><Download size={14} />Exporter</Button><Button size="sm" variant="outline" onClick={() => void persist()} disabled={save.busy}>{saved ? <Check size={14} /> : <Save size={14} />}{saved ? 'Enregistré' : 'Enregistrer'}</Button></div>}>
+        <Panel title="Contenus" description="Modifiez librement chaque texte avant de l’enregistrer." action={<div className="flex items-center gap-2"><Select aria-label="Format d’export des descriptions" value={exportFormat} onChange={(event) => setExportFormat(event.target.value as 'pdf' | 'md' | 'docx')}><option value="pdf">PDF</option><option value="md">MD</option><option value="docx">DOCX</option></Select><Button size="sm" variant="ghost" onClick={() => exportAll(exportFormat)}><Download size={14} />Télécharger</Button><Button size="sm" variant="outline" onClick={() => void persist()} disabled={save.busy}>{saved ? <Check size={14} /> : <Save size={14} />}{saved ? 'Enregistré' : 'Enregistrer'}</Button></div>}>
           <div className="st-text-grid p-5">
             {fields.map((field) => (
               <Field key={field.key} label={field.label} className={field.max > 900 ? 'st-span' : undefined}>
@@ -71,6 +82,7 @@ export function LogoModule() {
   const ready = useProviderReady(['magnific'])
   const proposals = [0, 1, 2].map((index) => profile.logoProposals[index] || null)
   const uploaded = profile.assets.filter((asset) => asset.kind === 'logo-upload')
+  const derivatives = profile.logo ? profile.assets.filter((asset) => asset.kind === 'logo-derivative' && asset.generationId === profile.logo?.id) : []
 
   const run = (index: number | null) => { setSlot(index); return generate.run(async (submissionKey) => { await postJson<Generation>(`/api/studio/profiles/${profile.id}/logos/generate`, { submissionKey, style, customStyle, instructions, index }); await reloadProfile() }) }
   const select = (assetId: string) => choose.run(async () => setProfile(await postJson<Profile>(`/api/studio/profiles/${profile.id}/logo`, { assetId }, 'PUT')))
@@ -86,7 +98,7 @@ export function LogoModule() {
           <Field label="Consignes facultatives"><Input maxLength={800} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Ex. une feuille stylisée, couleurs vert et or" /></Field>
           <div className="flex flex-wrap items-center gap-3">
             <GenerateButton busy={generate.busy && slot === null} disabled={!ready || generate.busy || (style === 'custom' && !customStyle.trim())} onClick={() => void run(null)}>{proposals.some(Boolean) ? 'Régénérer les 3 propositions' : 'Générer 3 propositions'}</GenerateButton>
-            <small className="text-xs text-ink-500">Images PNG sur fond uni : pas de transparence ni de format vectoriel SVG.</small>
+            <small className="text-xs text-ink-500">Étape 1 : trois propositions plates. Étape 2 : sélection, puis dérivations SVG locales automatiques.</small>
           </div>
           <ErrorLine error={generate.error || choose.error} />
         </div>
@@ -108,6 +120,7 @@ export function LogoModule() {
           </article>
         ))}
       </div>
+      {profile.logo ? <Panel title="Déclinaisons locales" description="Monochrome, inversée, transparente et SVG 1024 px générées après sélection."><div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">{derivatives.map((asset) => { const transparent = asset.name.includes('-transparent.'); return <article key={asset.id} className="overflow-hidden rounded-lg border border-ink-100 bg-white"><div className="flex aspect-square items-center justify-center p-3" style={transparent ? { backgroundColor: '#ffffff', backgroundImage: 'linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)', backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px', backgroundSize: '16px 16px' } : { backgroundColor: '#f8fafc' }}><img src={asset.url} alt={asset.name} className="max-h-full max-w-full object-contain" /></div><div className="flex items-center justify-between gap-2 p-3"><span className="truncate text-xs font-medium" title={asset.name}>{asset.name}</span><a href={asset.downloadUrl} download><Button size="sm" variant="outline" aria-label={`Télécharger ${asset.name}`}><Download size={13} /></Button></a></div></article> })}{!derivatives.length ? <p className="text-sm text-ink-500">Génération des déclinaisons locales en cours…</p> : null}</div></Panel> : null}
       <FilesPanel profile={profile} onChange={setProfile} kinds={['logo-upload']} />
       {uploaded.length ? (
         <Panel title="Utiliser un logo importé">
@@ -163,9 +176,11 @@ export function BrandModule() {
   const setColor = (key: keyof PaletteT, value: string) => { if (!draft) return; setDraft({ ...draft, palette: { ...draft.palette, [key]: value } }); setSaved(false) }
   const copy = async (value: string) => { if (await copyText(value)) { setCopied(value); setTimeout(() => setCopied(''), 1400) } }
   const savedBrand = profile.brand
+  const exportPack = `/api/studio/profiles/${profile.id}/brand/export.pdf`
 
   return (
     <div className="space-y-5">
+      {savedBrand ? <Panel title="Export unifié" description="Charte graphique, cartes recto/verso, papier à en-tête et présentation regroupés dans un PDF multi-pages."><div className="p-5"><a href={exportPack} download><Button variant="outline"><Download size={14} />Télécharger le Pack identité PDF</Button></a></div></Panel> : null}
       <ModuleHeader icon={<Palette size={20} />} title="Pack identité IA" description="Palette, typographie et supports de marque cohérents avec votre logo. L’identité enregistrée s’applique au mini-site, à la newsletter et aux visuels." provider="Gemini + Magnific" />
       <ProviderNotice needs={['gemini']} />
       {!profile.logo ? <Alert tone="info">Astuce : choisissez d’abord un logo officiel dans « Logo IA », il apparaîtra sur tous les supports.</Alert> : null}

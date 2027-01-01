@@ -51,7 +51,7 @@ const PROJECT_TABLES = {
 const STUDIO_TABLES = {
   studioProfiles: 'v46_studio_profiles', studioBrands: 'v46_studio_brands', studioWorkspaces: 'v46_studio_workspaces', studioGenerations: 'v46_studio_generations',
   studioAssets: 'v46_studio_assets', studioWebsites: 'v46_studio_websites', studioWebsiteVersions: 'v46_studio_website_versions', studioNewsletters: 'v46_studio_newsletters',
-  studioSocialPosts: 'v46_studio_social_posts', studioSettings: 'v46_studio_settings',
+  studioSocialPosts: 'v46_studio_social_posts', studioSettings: 'v46_studio_settings', studioAvatars: 'v46_studio_avatars',
 }
 
 const emptyDb = () => ({
@@ -64,7 +64,7 @@ const emptyDb = () => ({
   ...Object.fromEntries(Object.keys(STUDIO_TABLES).map((key) => [key, []])),
 })
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
+const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 const remoteStoreEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY)
 // En production le disque de l'hébergeur est temporaire : sans Supabase, toutes les données seraient perdues au redémarrage.
